@@ -5,6 +5,7 @@ import { Icon } from "@getpaseo/plugin/client/react-native";
 import { type ReactNode, useCallback, useEffect, useMemo, useState } from "react";
 import {
   ActivityIndicator,
+  type LayoutChangeEvent,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -37,6 +38,7 @@ import {
   quickActionsFor,
   searchTerms,
 } from "../shared/model";
+import { type QuickGroup, buildQuickGroups, findQuickGroup } from "../shared/quick-groups";
 import { BulkActionBar, type LabelOption } from "./bulk-actions";
 import { type CheckState, Checkbox } from "./checkbox";
 import { Dropdown, type DropdownOption } from "./dropdown";
@@ -44,6 +46,7 @@ import { useDashHosts, resolveHostApi } from "./hosts";
 import { type HostDirectory, useDashDirectories } from "./use-directory";
 import { useDecorations } from "./use-decorations";
 import { useDashSettings } from "./use-settings";
+import { QuickGroupsPanel } from "./quick-groups-panel";
 import { useUnreadMarks } from "./use-unread";
 import { WorkspaceRow, buildLabelColors } from "./workspace-row";
 
@@ -60,7 +63,11 @@ import { WorkspaceRow, buildLabelColors } from "./workspace-row";
  *
  * The host, project and label filters and the folded groups are viewing preferences the server
  * entry stores per daemon, so the dash opens the way it was left, app restarts included. The
- * search box and the row selection are transient and live in this component only.
+ * search box, the quick group and the row selection are transient and live in this component
+ * only.
+ *
+ * Quick groups are built from what the stored filters and the search leave, and picking one
+ * narrows the list further without touching those filters.
  *
  * Selection is keyed by `dashWorkspaceKey` and only ever acts on rows that are on screen: a row a
  * filter or search hides stays remembered but is left out of the count and every bulk action, so
@@ -75,6 +82,16 @@ const MAX_DECORATED_PROJECTS = 500;
 const MAX_PRUNE_WORKSPACE_IDS = 2000;
 const NO_WORKSPACE_IDS: readonly string[] = [];
 const NO_WORKSPACES: readonly DashWorkspace[] = [];
+/** Narrower than this, the quick groups sit above the list instead of beside it. */
+const QUICK_GROUPS_SIDE_MIN_WIDTH = 720;
+/** The side column takes this share of the screen, within the bounds below. */
+const QUICK_GROUPS_SIDE_SHARE = 0.24;
+const QUICK_GROUPS_SIDE_MIN = 240;
+const QUICK_GROUPS_SIDE_MAX = 420;
+/** Above the list, the group list takes this share of the screen height, within these bounds. */
+const QUICK_GROUPS_TOP_SHARE = 0.28;
+const QUICK_GROUPS_TOP_MIN = 140;
+const QUICK_GROUPS_TOP_MAX = 360;
 
 export function DashSurface({ theme, host, layout, navigation }: PluginSurfaceProps) {
   const paseo = usePaseo();
@@ -196,7 +213,7 @@ export function DashSurface({ theme, host, layout, navigation }: PluginSurfacePr
 
   const [search, setSearch] = useState("");
   const terms = useMemo(() => searchTerms(search), [search]);
-  const model = useMemo(() => {
+  const filteredModel = useMemo(() => {
     if (selectedLabels.size === 0 && terms.length === 0) return baseModel;
     return filterDashModel(
       baseModel,
@@ -207,11 +224,62 @@ export function DashSurface({ theme, host, layout, navigation }: PluginSurfacePr
     );
   }, [baseModel, selectedLabels, terms]);
 
+  const pinnedQuickGroups = settings.pinnedQuickGroups;
+  const quickSections = useMemo(
+    () =>
+      buildQuickGroups(
+        filteredModel.groups.flatMap((entry) => entry.workspaces),
+        pinnedQuickGroups,
+      ),
+    [filteredModel, pinnedQuickGroups],
+  );
+  // The stored pick comes back with the dash; a group the filters dissolved, or that no longer
+  // exists, stops narrowing the list rather than emptying it.
+  const quickGroup = useMemo(
+    () => findQuickGroup(quickSections, settings.quickGroupId),
+    [quickSections, settings.quickGroupId],
+  );
+  const setQuickGroupId = settings.setQuickGroupId;
+  const selectQuickGroup = useCallback(
+    (group: QuickGroup | null) => setQuickGroupId(group?.id ?? null),
+    [setQuickGroupId],
+  );
+  const model = useMemo(
+    () =>
+      quickGroup
+        ? filterDashModel(filteredModel, (workspace) =>
+            quickGroup.keys.has(dashWorkspaceKey(workspace)),
+          )
+        : filteredModel,
+    [filteredModel, quickGroup],
+  );
+
+  const [screenSize, setScreenSize] = useState({ width: 0, height: 0 });
+  const onScreenLayout = useCallback((event: LayoutChangeEvent) => {
+    const { width, height } = event.nativeEvent.layout;
+    setScreenSize((current) =>
+      current.width === width && current.height === height ? current : { width, height },
+    );
+  }, []);
+  const screenWidth = screenSize.width;
+  // Before the first measurement a desktop screen is assumed wide, so it does not flash the top band.
+  const quickLayout =
+    !layout.compact && (screenWidth === 0 || screenWidth >= QUICK_GROUPS_SIDE_MIN_WIDTH)
+      ? "side"
+      : "top";
+  const quickSideWidth = Math.round(
+    Math.min(
+      QUICK_GROUPS_SIDE_MAX,
+      Math.max(QUICK_GROUPS_SIDE_MIN, (screenWidth || 1200) * QUICK_GROUPS_SIDE_SHARE),
+    ),
+  );
+
   const narrowed =
     selectedProjects.size > 0 ||
     selectedHosts.size > 0 ||
     selectedLabels.size > 0 ||
-    terms.length > 0;
+    terms.length > 0 ||
+    quickGroup !== null;
   const collapsed = settings.collapsedGroups;
   const toggleGroup = settings.toggleGroup;
 
@@ -275,8 +343,31 @@ export function DashSurface({ theme, host, layout, navigation }: PluginSurfacePr
   // above the feed so the workspaces that did arrive stay usable.
   const failed = visibleHosts.length > 0 && troubled.length === visibleHosts.length;
 
+  const quickPanel =
+    loading || failed ? null : (
+      <QuickGroupsPanel
+        sections={quickSections}
+        total={filteredModel.total}
+        active={quickGroup}
+        onSelect={selectQuickGroup}
+        pinned={pinnedQuickGroups}
+        onTogglePin={settings.togglePinnedQuickGroup}
+        collapsed={settings.quickGroupsCollapsed}
+        onToggleCollapsed={settings.toggleQuickGroups}
+        layout={quickLayout}
+        sideWidth={quickSideWidth}
+        topHeight={Math.round(
+          Math.min(
+            QUICK_GROUPS_TOP_MAX,
+            Math.max(QUICK_GROUPS_TOP_MIN, (screenSize.height || 700) * QUICK_GROUPS_TOP_SHARE),
+          ),
+        )}
+        theme={theme}
+      />
+    );
+
   return (
-    <View style={styles.screen}>
+    <View style={styles.screen} onLayout={onScreenLayout}>
       {/* The screen header above already carries the icon and the "Agents dash" title, so these
           rows only hold what it does not: the search box, the count, the host, project and
           label filters and the refresh affordance. */}
@@ -360,105 +451,112 @@ export function DashSurface({ theme, host, layout, navigation }: PluginSurfacePr
         />
       </View>
 
-      <BulkActionBar
-        selected={selectedWorkspaces}
-        labelOptions={labelOptions}
-        theme={theme}
-        scheme={scheme}
-        compact={layout.compact}
-        resolveApi={resolveApi}
-        onClear={clearSelection}
-      />
+      {quickLayout === "top" ? quickPanel : null}
 
-      {loading ? (
-        <View style={styles.centered}>
-          <ActivityIndicator color={theme.colors.accent} />
-        </View>
-      ) : failed ? (
-        <View style={styles.centered}>
-          <Text style={styles.error}>{describeTrouble(troubled)}</Text>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Retry loading the dash"
-            onPress={directories.refresh}
-            style={({ pressed }) => [styles.retry, pressed ? styles.retryPressed : null]}
-          >
-            <Text style={styles.retryText}>Retry</Text>
-          </Pressable>
-        </View>
-      ) : model.groups.length === 0 ? (
-        <View style={styles.centered}>
-          <Text style={styles.empty}>
-            {describeEmpty(
-              visibleHosts,
-              selectedProjects,
-              selectedLabels.size > 0 || terms.length > 0,
-            )}
-          </Text>
-          {narrowed ? (
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Clear the filters and the search"
-              onPress={() => {
-                settings.clearFilters();
-                setSearch("");
-              }}
-              style={({ pressed }) => [styles.retry, pressed ? styles.retryPressed : null]}
-            >
-              <Text style={styles.retryText}>Clear filters</Text>
-            </Pressable>
-          ) : null}
-        </View>
-      ) : (
-        <ScrollView style={styles.scroll} contentContainerStyle={styles.content}>
-          {troubled.length > 0 ? (
-            <View style={styles.notice}>
-              <Icon name="TriangleAlert" size={13} color={theme.colors.statusWarning} />
-              <Text style={styles.noticeText}>{describeTrouble(troubled)}</Text>
+      <View style={styles.body}>
+        {quickLayout === "side" ? quickPanel : null}
+        <View style={styles.main}>
+          <BulkActionBar
+            selected={selectedWorkspaces}
+            labelOptions={labelOptions}
+            theme={theme}
+            scheme={scheme}
+            compact={layout.compact}
+            resolveApi={resolveApi}
+            onClear={clearSelection}
+          />
+
+          {loading ? (
+            <View style={styles.centered}>
+              <ActivityIndicator color={theme.colors.accent} />
             </View>
-          ) : null}
-          {model.groups.map(({ group, workspaces }) => (
-            <GroupSection
-              key={group}
-              group={group}
-              workspaces={workspaces}
-              selectedKeys={selectedKeys}
-              onSelectGroup={setGroupSelected}
-              expanded={!collapsed.has(group)}
-              onToggle={toggleGroup}
-              theme={theme}
-              scheme={scheme}
-              styles={styles}
-            >
-              {workspaces.map((workspace) => {
-                const key = dashWorkspaceKey(workspace);
-                return (
-                  <WorkspaceRow
-                    key={key}
-                    selectionKey={key}
-                    selected={selectedKeys.has(key)}
-                    onToggleSelected={toggleSelected}
-                    workspace={workspace}
-                    actions={quickActionsFor(group)}
-                    theme={theme}
-                    scheme={scheme}
-                    nowMs={nowMs}
-                    iconUri={
-                      workspace.serverId === host.id
-                        ? (decorations.icons[workspace.projectId] ?? null)
-                        : null
-                    }
-                    labelColors={labelColors}
-                    navigation={navigation}
-                    paseo={resolveApi(workspace.serverId)}
-                    setUnread={setUnread}
-                  />
-                );
-              })}
-            </GroupSection>
-          ))}
-        </ScrollView>
-      )}
+          ) : failed ? (
+            <View style={styles.centered}>
+              <Text style={styles.error}>{describeTrouble(troubled)}</Text>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Retry loading the dash"
+                onPress={directories.refresh}
+                style={({ pressed }) => [styles.retry, pressed ? styles.retryPressed : null]}
+              >
+                <Text style={styles.retryText}>Retry</Text>
+              </Pressable>
+            </View>
+          ) : model.groups.length === 0 ? (
+            <View style={styles.centered}>
+              <Text style={styles.empty}>
+                {describeEmpty(
+                  visibleHosts,
+                  selectedProjects,
+                  selectedLabels.size > 0 || terms.length > 0 || quickGroup !== null,
+                )}
+              </Text>
+              {narrowed ? (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="Clear the filters and the search"
+                  onPress={() => {
+                    settings.clearFilters();
+                    setSearch("");
+                  }}
+                  style={({ pressed }) => [styles.retry, pressed ? styles.retryPressed : null]}
+                >
+                  <Text style={styles.retryText}>Clear filters</Text>
+                </Pressable>
+              ) : null}
+            </View>
+          ) : (
+            <ScrollView style={styles.scroll} contentContainerStyle={styles.content}>
+              {troubled.length > 0 ? (
+                <View style={styles.notice}>
+                  <Icon name="TriangleAlert" size={13} color={theme.colors.statusWarning} />
+                  <Text style={styles.noticeText}>{describeTrouble(troubled)}</Text>
+                </View>
+              ) : null}
+              {model.groups.map(({ group, workspaces }) => (
+                <GroupSection
+                  key={group}
+                  group={group}
+                  workspaces={workspaces}
+                  selectedKeys={selectedKeys}
+                  onSelectGroup={setGroupSelected}
+                  expanded={!collapsed.has(group)}
+                  onToggle={toggleGroup}
+                  theme={theme}
+                  scheme={scheme}
+                  styles={styles}
+                >
+                  {workspaces.map((workspace) => {
+                    const key = dashWorkspaceKey(workspace);
+                    return (
+                      <WorkspaceRow
+                        key={key}
+                        selectionKey={key}
+                        selected={selectedKeys.has(key)}
+                        onToggleSelected={toggleSelected}
+                        workspace={workspace}
+                        actions={quickActionsFor(group)}
+                        theme={theme}
+                        scheme={scheme}
+                        nowMs={nowMs}
+                        iconUri={
+                          workspace.serverId === host.id
+                            ? (decorations.icons[workspace.projectId] ?? null)
+                            : null
+                        }
+                        labelColors={labelColors}
+                        navigation={navigation}
+                        paseo={resolveApi(workspace.serverId)}
+                        setUnread={setUnread}
+                      />
+                    );
+                  })}
+                </GroupSection>
+              ))}
+            </ScrollView>
+          )}
+        </View>
+      </View>
     </View>
   );
 }
@@ -761,6 +859,8 @@ function createStyles(theme: PluginTheme, compact: boolean) {
   const gutter = compact ? 16 : 24;
   return StyleSheet.create({
     screen: { flex: 1, backgroundColor: theme.colors.surface0 },
+    body: { flex: 1, flexDirection: "row", minHeight: 0 },
+    main: { flex: 1, minWidth: 0 },
     header: {
       flexDirection: "row",
       alignItems: "center",
