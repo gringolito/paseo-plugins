@@ -182,6 +182,10 @@ declare module "@getpaseo/plugin/client" {
     };
   }
 
+  export interface PluginSidebarItemProps extends PluginHostProps {
+    openScreen(input: { screenId: string }): void;
+  }
+
   export interface PluginSurfaceProps extends PluginNavigableHostProps {}
 
   export interface PluginIconProps {
@@ -381,6 +385,7 @@ declare module "@getpaseo/plugin/client" {
   export interface PluginClientContext extends PluginCommandCapabilities {
     addSettingsScreen(contribution: PluginSettingsScreenContribution): PluginCleanup;
     addSurface(id: string, Component: ComponentType<PluginSurfaceProps>): PluginCleanup;
+    addSidebarFooterItem?(contribution: { id: string; title: string; Component: ComponentType<PluginSidebarItemProps> }): PluginCleanup;
     addSidebarItem(contribution: PluginSidebarContribution): PluginCleanup;
     addWorkspacePanel(contribution: PluginWorkspacePanelContribution): PluginCleanup;
     addCommandCenterItem(contribution: PluginCommandCenterItemContribution): PluginCleanup;
@@ -505,6 +510,7 @@ declare module "@getpaseo/plugin/client/ui" {
     onPress(): void;
     disabled?: boolean;
   }
+  export const ProviderIcon: ComponentType<{ provider: string; size?: number; color?: string }>;
   export const SettingsGroup: ComponentType<SettingsSectionProps>;
   export const SettingsSection: ComponentType<SettingsSectionProps>;
   export const SettingsCard: ComponentType<{

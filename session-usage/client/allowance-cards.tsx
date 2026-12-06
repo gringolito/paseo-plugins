@@ -1,7 +1,7 @@
 import type { PluginTheme } from "@getpaseo/plugin";
-import { useEffect, useState } from "react";
+import { useMinuteClock } from "./use-allowances";
 import { Pressable, ScrollView, Text, View } from "react-native";
-import { allowancePace, allowanceProviders, allowanceSeries, formatDuration, isSlotSelected, paceLines, toggleAllowanceSlot, usedPercent, windowScope, windowSpan, type AllowanceSeries, type AllowanceSlot, type AllowanceWindow, type Allowances, type ProviderAllowance, type WindowSpan } from "../shared/allowance";
+import { allowancePace, elapsedShare, allowanceProviders, allowanceSeries, formatDuration, isSlotSelected, paceLines, toggleAllowanceSlot, usedPercent, windowScope, windowSpan, type AllowanceSeries, type AllowanceSlot, type AllowanceWindow, type Allowances, type ProviderAllowance, type WindowSpan } from "../shared/allowance";
 import { formatMetric, type Filters } from "../shared/model";
 import type { Session } from "../shared/schema";
 import { darkSurface, SERIES_COLORS } from "./charts";
@@ -23,11 +23,7 @@ interface Props {
 }
 
 export function AllowanceCards({ allowances, sessions, filters, onFiltersChange, theme, compact }: Props) {
-  const [now, setNow] = useState(Date.now);
-  useEffect(() => {
-    const timer = setInterval(() => setNow(Date.now()), 60_000);
-    return () => clearInterval(timer);
-  }, []);
+  const now = useMinuteClock();
   const providers = allowanceProviders(allowances, sessions);
   const muted = { color: theme.colors.foregroundMuted, fontSize: 12 };
   if (!providers.length) return allowances?.error ? <Text testID="allowance-error" style={muted}>Subscription allowances are unavailable. {allowances.error}</Text> : null;
@@ -69,7 +65,7 @@ function WindowSection({ provider, window, sessions, filters, onFiltersChange, t
   const colors = { input: palette[0], output: palette[1] };
   const tone = window.tone ?? (used === null ? "default" : used > 90 ? "danger" : used >= 70 ? "warning" : "default");
   const fill = { ok: theme.colors.statusSuccess, warning: theme.colors.statusWarning, danger: theme.colors.statusDanger, default: theme.colors.foregroundMuted }[tone];
-  const elapsed = span && span.end > span.start ? Math.min(1, Math.max(0, (now - span.start) / (span.end - span.start))) : null;
+  const elapsed = elapsedShare(span, now);
   const resetIn = span ? span.end - now : null;
   const note = !span ? "No reset time"
     : scope.kind === "unattributed" ? "Not in local records"

@@ -4,6 +4,7 @@ import { allowancePace, allowanceProviders, allowanceSeries, formatDuration, isS
 import { EMPTY_FILTERS, filterSessions } from "../shared/model";
 import { emptyMetrics, type Bucket } from "../shared/schema";
 import { readAllowances } from "./allowances";
+import { footerWindows } from "../shared/allowance";
 import { fixture } from "./model.test";
 
 const NOW = Date.parse("2026-09-17T12:30:00Z");
@@ -25,6 +26,17 @@ test("window lengths come from their names and grow to cover the time left", () 
   assert.deepEqual(span({ ...window("custom", "Custom", "2026-09-17T13:30:00Z"), windowSeconds: 7200 }), { length: 2, hourly: true });
   assert.equal(span(window("five_hour", "Session", "not a date")), null);
   assert.equal(span(window("yearly", "Yearly", "2027-09-17T00:00:00Z")), null);
+});
+
+test("footer keeps measured Fable usage beside the provider summary or fallback", () => {
+  const weekly = window("weekly", "Weekly", "");
+  const fable = { ...window("weekly_model_fable", "Weekly · Fable", "", 0), summary: false };
+  const missing = window("weekly_model_opus", "Weekly · Opus", "", null);
+  const extra = window("code_review", "Code review", "");
+  for (const summary of [true, false]) {
+    const base = { ...weekly, summary };
+    assert.deepEqual(footerWindows([base, extra, fable, missing]), [base, fable]);
+  }
 });
 
 test("window scopes separate provider-wide, model and unattributable limits", () => {

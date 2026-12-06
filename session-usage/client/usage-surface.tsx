@@ -4,7 +4,8 @@ import { Modal } from "@getpaseo/plugin/client/react-native";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
 import { ActivityIndicator, Pressable, ScrollView, Share, Text, View, useWindowDimensions } from "react-native";
-import { listAllowances, listUsage } from "../shared/contracts";
+import { useAllowances } from "./use-allowances";
+import { listUsage } from "../shared/contracts";
 import { aggregate, DEFAULT_COLUMNS, DISPLAY_METRICS, EMPTY_FILTERS, dateRange, filterSessions, formatMetric, metricValue, METRICS, providersInUse, recordedEfforts, sortRows, toCsv, type DisplayMetric, type Filters, type SessionRow, type SortKey } from "../shared/model";
 import { PRICING_DATE } from "../shared/pricing";
 import type { Snapshot } from "../shared/schema";
@@ -52,10 +53,7 @@ function UsageView({ theme, layout, host, navigation }: PluginSurfaceProps) {
     },
     refetchInterval: (q) => q.state.data?.scanning ? 2000 : 30_000,
   });
-  const readAllowances = useRpc(listAllowances);
-  const allowanceKey = ["session-usage-allowances", host.id];
-  // Paseo caches provider allowances for five minutes.
-  const allowances = useQuery({ queryKey: allowanceKey, queryFn: () => readAllowances({ refresh: false }), refetchInterval: 5 * 60_000, staleTime: 60_000 });
+  const { allowanceKey, allowances, readAllowances } = useAllowances(host.id);
   const sessions = query.data?.sessions ?? [];
   const providers = useMemo(() => providersInUse(sessions), [sessions]);
   const today = new Date().toISOString().slice(0, 10);

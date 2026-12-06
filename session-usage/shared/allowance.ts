@@ -9,7 +9,9 @@ export const AllowanceWindowSchema = z.object({
   usedPct: z.number().finite().nullable().optional(),
   remainingPct: z.number().finite().nullable().optional(),
   resetsAt: z.string().nullable().optional(),
-  // Not sent by Paseo today; preferred over the inferred length when present.
+  shortLabel: z.string().optional(),
+  summary: z.boolean().optional(),
+  durationSeconds: z.number().finite().positive().nullable().optional(),
   windowSeconds: z.number().finite().positive().nullable().optional(),
   tone: z.enum(["default", "ok", "warning", "danger"]).optional(),
 });
@@ -42,6 +44,13 @@ export function usedPercent(window: AllowanceWindow): number | null {
   return typeof window.remainingPct === "number" ? 100 - window.remainingPct : null;
 }
 
+export function footerWindows(windows: AllowanceWindow[]): AllowanceWindow[] {
+  const measured = windows.filter((window) => usedPercent(window) !== null);
+  const hasSummary = measured.some((window) => window.summary);
+  return measured.filter((window, index) =>
+    window.summary || (!hasSummary && index === 0) || windowScope(window).kind === "model");
+}
+
 function monthBefore(time: number): number {
   const date = new Date(time);
   const last = new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), 0)).getUTCDate();
@@ -58,7 +67,8 @@ export function windowSpan(window: AllowanceWindow, now: number): WindowSpan | n
   const end = Date.parse(window.resetsAt ?? "");
   if (!Number.isFinite(end)) return null;
   const span = (length: number): WindowSpan => ({ start: end - length, end, hourly: length <= DAY });
-  if (window.windowSeconds) return span(window.windowSeconds * 1000);
+  const seconds = window.durationSeconds ?? window.windowSeconds;
+  if (seconds) return span(seconds * 1000);
   const month = end - monthBefore(end);
   const lengths = [5 * HOUR, DAY, 7 * DAY, month];
   const text = `${window.id} ${window.label}`.toLowerCase();
@@ -70,6 +80,10 @@ export function windowSpan(window: AllowanceWindow, now: number): WindowSpan | n
   if (named >= left) return span(named);
   const length = lengths.find((candidate) => candidate >= left);
   return length ? span(length) : null;
+}
+
+export function elapsedShare(span: WindowSpan | null, now: number): number | null {
+  return span && span.end > span.start ? Math.min(1, Math.max(0, (now - span.start) / (span.end - span.start))) : null;
 }
 
 export type AllowanceScope = { kind: "all" } | { kind: "model"; name: string } | { kind: "unattributed" };

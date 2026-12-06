@@ -9,6 +9,12 @@ where the tokens went, and how long the allowance lasts at the current pace.
 
 ![Session usage](./images/session-usage.png)
 
+The **Session usage bars** sidebar footer opens the report. Each provider icon precedes its summary
+windows (or its first measured window) and model-specific limits such as weekly Fable. The fill shows the allowance used, and the vertical mark
+shows the elapsed share of the period. Yellow means usage is projected to run out before reset.
+The fill turns red when that projection holds at 90% used or more, or the allowance is exhausted.
+You can move or hide the footer in **Settings → Sidebar**.
+
 ## Using the surface
 
 - The **sortable table** is grouped by workspace by default; choose **Sessions** under **Table
@@ -277,7 +283,7 @@ another daemon.
 npm test --workspace=session-usage
 ```
 
-The plugin registers a sidebar surface and a global Command Center action; both registrations
+The plugin registers a sidebar surface, a footer item on supported hosts, and a global Command Center action. The registrations
 are removed on plugin cleanup, and the server index is closed. The UI uses React Native primitives and
 theme colors. Filters use anchored popovers on desktop and Paseo sheets on compact clients; the
 statistics table and the allowance cards remain horizontally scrollable.
