@@ -5,7 +5,7 @@ Paseo plugin that adds a **Schedule runs** entry to the app sidebar, next to "Ne
 has ever produced: which schedule ran, when, whether it succeeded, which workspace and agent it
 created, whether those have since been archived, and the agent's final response.
 
-Paseo's own Schedules screen shows the schedules; this surface shows what came out of them.
+Select **Edit schedules** in the feed header to open Paseo’s built-in Schedules screen.
 
 ![Schedule runs](./images/schedule-runs.png)
 
