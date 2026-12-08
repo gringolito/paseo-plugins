@@ -269,6 +269,7 @@ export function HistoryScreen({ theme, host, layout, navigation }: PluginScreenP
         scheme={scheme}
         nowMs={nowMs}
         navigation={navigation}
+        compact={layout.compact}
       />
     );
   };

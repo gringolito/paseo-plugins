@@ -27,7 +27,7 @@ import {
   providerLabel,
   workspaceLabel,
 } from "../shared/model";
-import { contextMenuProps } from "./web";
+import { RowMenu, type RowMenuItem } from "./row-menu";
 
 /**
  * One workspace as a card: the head names the workspace, project, branch, and archived state
@@ -57,6 +57,8 @@ export interface WorkspaceCardProps {
   scheme: ColorScheme;
   nowMs: number;
   navigation: CardNavigation;
+  /** Phone-sized layout: row menus open the host sheet and stay visible without hover. */
+  compact: boolean;
 }
 
 /** Web bubbles presses to the card underneath; native ignores the call. */
@@ -77,6 +79,7 @@ function WorkspaceCardImpl({
   scheme,
   nowMs,
   navigation,
+  compact,
 }: WorkspaceCardProps) {
   const styles = useMemo(() => createStyles(theme), [theme]);
   const [hovered, setHovered] = useState(false);
@@ -169,6 +172,7 @@ function WorkspaceCardImpl({
               scheme={scheme}
               nowMs={nowMs}
               navigation={navigation}
+              compact={compact}
               styles={styles}
             />
           ))}
@@ -200,6 +204,7 @@ function AgentRow({
   scheme,
   nowMs,
   navigation,
+  compact,
   styles,
 }: {
   agent: AgentSummary;
@@ -209,6 +214,7 @@ function AgentRow({
   scheme: ColorScheme;
   nowMs: number;
   navigation: CardNavigation;
+  compact: boolean;
   styles: CardStyles;
 }) {
   const [hovered, setHovered] = useState(false);
@@ -240,15 +246,22 @@ function AgentRow({
     },
     [agent.id, agent.archivedAt, navigation],
   );
-  const copyAgentId = useCallback(async () => {
-    try {
-      await copyText(agent.id);
-      toast.show(`Copied agent ID ${agent.id}`, { variant: "success" });
-    } catch {
-      toast.error("Could not copy the agent ID.");
-    }
-  }, [agent.id, toast]);
-  const onCopyAgentId = useCallback(() => void copyAgentId(), [copyAgentId]);
+  const menuItems = useMemo<RowMenuItem[]>(
+    () => [
+      {
+        id: "copy-agent-id",
+        label: "Copy agent ID",
+        icon: "Copy",
+        onSelect: () => {
+          copyText(agent.id).then(
+            () => toast.show(`Copied agent ID ${agent.id}`, { variant: "success" }),
+            () => toast.error("Could not copy the agent ID."),
+          );
+        },
+      },
+    ],
+    [agent.id, toast],
+  );
 
   const detail: { icon: string; text: string; color?: string }[] = [
     { icon: "Bot", text: providerLabel(agent.provider) },
@@ -333,29 +346,33 @@ function AgentRow({
           </Modal.Content>
         </Modal>
       ) : null}
-      {navigation ? (
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={`Open agent ${title}, ${providerLabel(agent.provider)}${agent.archivedAt ? ", archived" : ""}, last active ${describeTimeAgo(timeAgo)}`}
-          accessibilityHint="Right-click or long-press to copy the agent ID"
-          onHoverIn={() => setHovered(true)}
-          onHoverOut={() => setHovered(false)}
-          onPress={openAgent}
-          onLongPress={onCopyAgentId}
-          {...contextMenuProps(onCopyAgentId)}
-          style={({ pressed }) => [
-            styles.agentPress,
-            hovered ? styles.agentHovered : null,
-            pressed ? styles.headPressed : null,
-          ]}
-        >
-          {body}
-        </Pressable>
-      ) : (
-        <Pressable style={styles.agentPress} onLongPress={onCopyAgentId} {...contextMenuProps(onCopyAgentId)}>
-          {body}
-        </Pressable>
-      )}
+      <View style={styles.agentLine}>
+        {navigation ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={`Open agent ${title}, ${providerLabel(agent.provider)}${agent.archivedAt ? ", archived" : ""}, last active ${describeTimeAgo(timeAgo)}`}
+            onHoverIn={() => setHovered(true)}
+            onHoverOut={() => setHovered(false)}
+            onPress={openAgent}
+            style={({ pressed }) => [
+              styles.agentPress,
+              hovered ? styles.agentHovered : null,
+              pressed ? styles.headPressed : null,
+            ]}
+          >
+            {body}
+          </Pressable>
+        ) : (
+          <View style={styles.agentPress}>{body}</View>
+        )}
+        <RowMenu
+          title={title}
+          items={menuItems}
+          visible={hovered || !navigation}
+          compact={compact}
+          theme={theme}
+        />
+      </View>
 
       {match ? (
         <View style={styles.snippets}>
@@ -555,7 +572,8 @@ function createStyles(theme: PluginTheme) {
       gap: 2,
     },
     agentRow: { borderRadius: 8, overflow: "hidden" },
-    agentPress: { paddingHorizontal: 6, paddingVertical: 6, gap: 2, borderRadius: 8 },
+    agentLine: { flexDirection: "row", alignItems: "flex-start", gap: 2 },
+    agentPress: { flex: 1, minWidth: 0, paddingHorizontal: 6, paddingVertical: 6, gap: 2, borderRadius: 8 },
     agentHovered: { backgroundColor: theme.colors.surface2 },
     agentMain: { flexDirection: "row", alignItems: "center", gap: 8 },
     agentGlyph: { width: 18, height: 18, alignItems: "center", justifyContent: "center" },
