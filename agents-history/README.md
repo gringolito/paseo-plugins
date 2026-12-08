@@ -22,6 +22,8 @@ Changing a filter or the search starts again from the first 50. Each card carrie
    when the workspace or its project is archived, and how long ago anything in it last moved.
    Below, each with a small icon: project, branch, worktree name, agent count, and labels. Pressing the head opens
    the workspace; for an archived one Paseo shows its recovery screen and offers to unarchive.
+   Its **⋮** button (shown on hover, always on phones) copies the workspace ID, its path, or its
+   branch name.
 2. **Agent rows** — one per agent, archived ones included: a status glyph (a spinner while
    running), the title, an `archived` badge, the last activity, and under it, each with a small
    icon, provider, model, and last status.

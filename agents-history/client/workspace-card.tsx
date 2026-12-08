@@ -1,6 +1,6 @@
 import type { PluginTheme } from "@getpaseo/plugin";
 import { type PluginScreenProps, useRpc } from "@getpaseo/plugin/client";
-import { Icon, Modal, copyText, useToast } from "@getpaseo/plugin/client/react-native";
+import { Icon, Modal, type ToastApi, copyText, useToast } from "@getpaseo/plugin/client/react-native";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { memo, useCallback, useMemo, useRef, useState } from "react";
 import {
@@ -70,6 +70,20 @@ function describeTimeAgo(timeAgo: string): string {
   return timeAgo === "now" ? "just now" : timeAgo ? `${timeAgo} ago` : "at an unknown time";
 }
 
+function copyItem(id: string, label: string, icon: string, noun: string, text: string, toast: ToastApi): RowMenuItem {
+  return {
+    id,
+    label,
+    icon,
+    onSelect: () => {
+      copyText(text).then(
+        () => toast.show(`Copied ${noun}`, { variant: "success" }),
+        () => toast.error(`Could not copy the ${noun}.`),
+      );
+    },
+  };
+}
+
 function WorkspaceCardImpl({
   row,
   agents,
@@ -92,6 +106,16 @@ function WorkspaceCardImpl({
   const openWorkspace = useCallback(() => {
     if (canOpen) navigation?.openWorkspace({ workspaceId: row.workspace.workspaceId });
   }, [canOpen, navigation, row.workspace.workspaceId]);
+  const toast = useToast();
+  const { workspaceId, cwd, branch } = row.workspace;
+  const menuItems = useMemo<RowMenuItem[]>(() => {
+    const items = [
+      copyItem("copy-workspace-id", "Copy workspace ID", "Copy", "workspace ID", workspaceId, toast),
+      copyItem("copy-path", "Copy path", "Folder", "path", cwd, toast),
+    ];
+    if (branch) items.push(copyItem("copy-branch", "Copy branch name", "GitBranch", "branch name", branch, toast));
+    return items;
+  }, [workspaceId, cwd, branch, toast]);
 
   // The title says what the workspace is for; project, branch, and worktree name say where.
   const title = row.workspace.title?.trim() || name;
@@ -145,20 +169,33 @@ function WorkspaceCardImpl({
 
   return (
     <View style={[styles.card, hovered ? styles.cardHovered : null]}>
-      {canOpen ? (
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={`Open workspace ${title}${title !== name ? ` (${name})` : ""}${row.archived ? ", archived" : ""}, last active ${describeTimeAgo(timeAgo)}`}
-          onHoverIn={() => setHovered(true)}
-          onHoverOut={() => setHovered(false)}
-          onPress={openWorkspace}
-          style={({ pressed }) => [styles.head, pressed ? styles.headPressed : null]}
-        >
-          {head}
-        </Pressable>
-      ) : (
-        <View style={styles.head}>{head}</View>
-      )}
+      <View style={styles.headLine}>
+        {canOpen ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={`Open workspace ${title}${title !== name ? ` (${name})` : ""}${row.archived ? ", archived" : ""}, last active ${describeTimeAgo(timeAgo)}`}
+            onHoverIn={() => setHovered(true)}
+            onHoverOut={() => setHovered(false)}
+            onPress={openWorkspace}
+            style={({ pressed }) => [styles.head, pressed ? styles.headPressed : null]}
+          >
+            {head}
+          </Pressable>
+        ) : (
+          <View style={styles.head}>{head}</View>
+        )}
+        {row.synthetic ? null : (
+          <View style={styles.headMenu}>
+            <RowMenu
+              title={title}
+              items={menuItems}
+              visible={hovered || !canOpen}
+              compact={compact}
+              theme={theme}
+            />
+          </View>
+        )}
+      </View>
 
       {agents.length > 0 ? (
         <View style={styles.agents}>
@@ -247,19 +284,7 @@ function AgentRow({
     [agent.id, agent.archivedAt, navigation],
   );
   const menuItems = useMemo<RowMenuItem[]>(
-    () => [
-      {
-        id: "copy-agent-id",
-        label: "Copy agent ID",
-        icon: "Copy",
-        onSelect: () => {
-          copyText(agent.id).then(
-            () => toast.show(`Copied agent ID ${agent.id}`, { variant: "success" }),
-            () => toast.error("Could not copy the agent ID."),
-          );
-        },
-      },
-    ],
+    () => [copyItem("copy-agent-id", "Copy agent ID", "Copy", "agent ID", agent.id, toast)],
     [agent.id, toast],
   );
 
@@ -522,7 +547,9 @@ function createStyles(theme: PluginTheme) {
       overflow: "hidden",
     },
     cardHovered: { borderColor: theme.colors.foregroundMuted },
-    head: { paddingHorizontal: 12, paddingTop: 10, paddingBottom: 8, gap: 4 },
+    headLine: { flexDirection: "row", alignItems: "flex-start" },
+    head: { flex: 1, minWidth: 0, paddingHorizontal: 12, paddingTop: 10, paddingBottom: 8, gap: 4 },
+    headMenu: { paddingTop: 6, paddingRight: 6 },
     headPressed: { opacity: 0.85 },
     mainLine: { flexDirection: "row", alignItems: "center", gap: 8 },
     glyph: { width: 18, height: 18, alignItems: "center", justifyContent: "center" },
