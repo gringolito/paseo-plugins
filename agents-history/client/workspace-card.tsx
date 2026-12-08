@@ -1,6 +1,6 @@
 import type { PluginTheme } from "@getpaseo/plugin";
 import { type PluginScreenProps, useRpc } from "@getpaseo/plugin/client";
-import { Icon, Modal, useToast } from "@getpaseo/plugin/client/react-native";
+import { Icon, Modal, copyText, useToast } from "@getpaseo/plugin/client/react-native";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { memo, useCallback, useMemo, useRef, useState } from "react";
 import {
@@ -27,6 +27,7 @@ import {
   providerLabel,
   workspaceLabel,
 } from "../shared/model";
+import { contextMenuProps } from "./web";
 
 /**
  * One workspace as a card: the head names the workspace, project, branch, and archived state
@@ -239,6 +240,15 @@ function AgentRow({
     },
     [agent.id, agent.archivedAt, navigation],
   );
+  const copyAgentId = useCallback(async () => {
+    try {
+      await copyText(agent.id);
+      toast.show(`Copied agent ID ${agent.id}`, { variant: "success" });
+    } catch {
+      toast.error("Could not copy the agent ID.");
+    }
+  }, [agent.id, toast]);
+  const onCopyAgentId = useCallback(() => void copyAgentId(), [copyAgentId]);
 
   const detail: { icon: string; text: string; color?: string }[] = [
     { icon: "Bot", text: providerLabel(agent.provider) },
@@ -327,9 +337,12 @@ function AgentRow({
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={`Open agent ${title}, ${providerLabel(agent.provider)}${agent.archivedAt ? ", archived" : ""}, last active ${describeTimeAgo(timeAgo)}`}
+          accessibilityHint="Right-click or long-press to copy the agent ID"
           onHoverIn={() => setHovered(true)}
           onHoverOut={() => setHovered(false)}
           onPress={openAgent}
+          onLongPress={onCopyAgentId}
+          {...contextMenuProps(onCopyAgentId)}
           style={({ pressed }) => [
             styles.agentPress,
             hovered ? styles.agentHovered : null,
@@ -339,7 +352,9 @@ function AgentRow({
           {body}
         </Pressable>
       ) : (
-        <View style={styles.agentPress}>{body}</View>
+        <Pressable style={styles.agentPress} onLongPress={onCopyAgentId} {...contextMenuProps(onCopyAgentId)}>
+          {body}
+        </Pressable>
       )}
 
       {match ? (

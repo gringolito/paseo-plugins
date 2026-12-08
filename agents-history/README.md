@@ -28,6 +28,7 @@ Changing a filter or the search starts again from the first 50. Each card carrie
    Pressing an active row opens the agent. Pressing an archived row asks whether to restore it.
    **Restore and open** restores its provider session, then opens that agent; **Cancel** leaves
    it archived. A failed restore shows an error and keeps the dialog open for retry.
+   Right-clicking a row (long-pressing on touch screens) copies the agent's ID to the clipboard.
    A card shows its first 20 agents; **Show more** under them adds the next 20.
 
 Agents whose workspace record no longer exists are grouped under a "Workspace record missing"
