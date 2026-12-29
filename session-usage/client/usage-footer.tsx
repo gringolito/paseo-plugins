@@ -7,9 +7,8 @@ import { useAllowances, useMinuteClock } from "./use-allowances";
 export function UsageFooter({ host, theme: { colors }, openScreen }: PluginSidebarItemProps) {
   const { allowances } = useAllowances(host.id);
   const now = useMinuteClock();
-  const meters = (allowances.data?.providers ?? []).flatMap((provider) => {
-    if (provider.status !== "available") return [];
-    return footerWindows(provider.windows).map((window, index) => {
+  const meters = (allowances.data?.accounts ?? []).flatMap((account) => {
+    return footerWindows(account.windows).map((window, index) => {
       const percent = Math.max(0, Math.min(100, usedPercent(window)!));
       const span = windowSpan(window, now);
       const elapsed = elapsedShare(span, now);
@@ -17,10 +16,10 @@ export function UsageFooter({ host, theme: { colors }, openScreen }: PluginSideb
       const exhausted = percent === 100 && pace.kind !== "resetting";
       const danger = exhausted || (pace.kind === "runsOut" && percent >= 90);
       const status = exhausted ? "exhausted" : pace.kind === "runsOut" ? "runs out before reset" : "";
-      const description = [provider.displayName, window.label, `${Math.round(percent)}% used`,
+      const description = [account.displayName, account.accountLabel, window.label, `${Math.round(percent)}% used`,
         elapsed === null ? "" : `${Math.round(elapsed * 100)}% elapsed`, status].filter(Boolean).join(", ");
       const fill = danger ? colors.statusDanger : pace.kind === "runsOut" ? colors.statusWarning : colors.foregroundMuted;
-      return { provider, window, first: index === 0, percent, elapsed, description, fill };
+      return { account, window, first: index === 0, percent, elapsed, description, fill };
     });
   });
   if (!meters.length) return null;
@@ -29,9 +28,9 @@ export function UsageFooter({ host, theme: { colors }, openScreen }: PluginSideb
     onPress={() => openScreen({ screenId: "session-usage" })}
     style={({ pressed }) => ({ minHeight: 28, paddingHorizontal: 8, paddingVertical: 4, flexDirection: "row",
       flexWrap: "wrap", alignItems: "center", gap: 8, borderRadius: 6, backgroundColor: pressed ? colors.surface2 : "transparent" })}>
-    {meters.map(({ provider, window, first, percent, elapsed, fill }) =>
-      <View key={JSON.stringify([provider.providerId, window.id])} style={{ flexGrow: 1, flexDirection: "row", alignItems: "center", gap: 4, maxWidth: "100%" }}>
-        {first && <ProviderIcon provider={provider.providerId} size={14} color={colors.foregroundMuted} />}
+    {meters.map(({ account, window, first, percent, elapsed, fill }) =>
+      <View key={JSON.stringify([account.id, window.id])} style={{ flexGrow: 1, flexDirection: "row", alignItems: "center", gap: 4, maxWidth: "100%" }}>
+        {first && <ProviderIcon provider={account.providerIds[0]} size={14} color={colors.foregroundMuted} />}
         <View style={{ flex: 1, minWidth: 18, height: 10, justifyContent: "center" }}>
           <View style={{ height: 6, borderRadius: 3, backgroundColor: colors.border, overflow: "hidden" }}>
             <View style={{ width: `${percent}%`, height: 6, borderRadius: 3, backgroundColor: fill }} />

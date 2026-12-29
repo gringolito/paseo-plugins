@@ -1,33 +1,28 @@
-import { AllowanceWindowSchema, ProviderAllowanceSchema, type Allowances } from "../shared/allowance";
-import { object } from "./parser";
-
-type UsageLister = { listUsage?: (options?: { forceRefresh?: boolean }) => Promise<unknown> };
+import type { PaseoUsageActions } from "@getpaseo/client";
+import type { Allowances } from "../shared/allowance";
 
 /**
- * Subscription allowances as Paseo reports them. Paseo's daemon queries the provider accounts and
- * caches the result; this plugin never contacts a provider. Invalid entries are dropped one by one.
+ * Subscription allowances as Paseo reports them, one entry per account. Paseo's usage sources query
+ * the accounts and cache the result; this plugin never contacts a provider.
  */
-export async function readAllowances(paseo: { providers: object }, refresh: boolean): Promise<Allowances> {
-  // `listUsage` is newer than the published client typings.
-  const providers = paseo.providers as UsageLister;
-  if (typeof providers.listUsage !== "function") return { fetchedAt: null, providers: [], error: "Update Paseo to show subscription allowances." };
+export async function readAllowances(usage: PaseoUsageActions, refresh: boolean): Promise<Allowances> {
   try {
-    const result = object(await providers.listUsage.call(paseo.providers, { forceRefresh: refresh }));
-    const list = Array.isArray(result.providers) ? result.providers : [];
-    return {
-      fetchedAt: typeof result.fetchedAt === "string" ? result.fetchedAt : null,
-      providers: list.flatMap((raw) => {
-        const entry = object(raw);
-        const windows = (Array.isArray(entry.windows) ? entry.windows : []).flatMap((window) => {
-          const parsed = AllowanceWindowSchema.safeParse(window);
-          return parsed.success ? [parsed.data] : [];
-        });
-        const parsed = ProviderAllowanceSchema.safeParse({ ...entry, windows });
-        return parsed.success ? [parsed.data] : [];
-      }),
-      error: null,
-    };
+    const { reports } = await usage.list({ forceRefresh: refresh });
+    let fetchedAt: string | null = null;
+    const accounts = reports.flatMap((entry) => {
+      if (entry.report.status !== "available") return [];
+      if (fetchedAt === null || entry.fetchedAt < fetchedAt) fetchedAt = entry.fetchedAt;
+      return [{
+        id: entry.id,
+        providerIds: entry.providerInstances?.length ? entry.providerInstances.map((instance) => instance.id) : [entry.sourceId],
+        displayName: entry.sourceLabel,
+        accountLabel: entry.account.label,
+        planLabel: entry.report.planLabel,
+        windows: entry.report.windows,
+      }];
+    });
+    return { fetchedAt, accounts, error: null };
   } catch (error) {
-    return { fetchedAt: null, providers: [], error: `Paseo could not report subscription allowances: ${error instanceof Error ? error.message : String(error)}` };
+    return { fetchedAt: null, accounts: [], error: `Paseo could not report subscription allowances: ${error instanceof Error ? error.message : String(error)}` };
   }
 }

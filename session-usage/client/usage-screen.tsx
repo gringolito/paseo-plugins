@@ -1,6 +1,6 @@
-import type { PluginSurfaceProps } from "@getpaseo/plugin/client";
+import type { PluginScreenProps } from "@getpaseo/plugin/client";
 import { useRpc } from "@getpaseo/plugin/client";
-import { Modal } from "@getpaseo/plugin/client/react-native";
+import { Modal } from "@getpaseo/plugin/client/ui";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
 import { ActivityIndicator, Pressable, ScrollView, Share, Text, View, useWindowDimensions } from "react-native";
@@ -21,11 +21,11 @@ interface Preferences { filters: Filters; columns: DisplayMetric[]; sort: SortKe
 const preferences = new Map<string, Preferences>();
 const PAGE_SIZE = 40;
 
-export function UsageSurface(props: PluginSurfaceProps) {
+export function UsageScreen(props: PluginScreenProps) {
   // A host change also resets transient modal/query state. Never show another host's data.
   return <UsageView key={props.host.id} {...props} />;
 }
-function UsageView({ theme, layout, host, navigation }: PluginSurfaceProps) {
+function UsageView({ theme, layout, host, navigation }: PluginScreenProps) {
   const saved = preferences.get(host.id);
   const [filters, setFilters] = useState<Filters>(saved?.filters ?? { ...EMPTY_FILTERS });
   const [columns, setColumns] = useState<DisplayMetric[]>(saved?.columns ?? DEFAULT_COLUMNS);
@@ -218,7 +218,7 @@ function UsageView({ theme, layout, host, navigation }: PluginSurfaceProps) {
   </ScrollView>;
 }
 
-function SessionDetails({ row, theme, navigation }: { row: SessionRow; theme: PluginSurfaceProps["theme"]; navigation: PluginSurfaceProps["navigation"] }) {
+function SessionDetails({ row, theme, navigation }: { row: SessionRow; theme: PluginScreenProps["theme"]; navigation: PluginScreenProps["navigation"] }) {
   const { session } = row;
   const text = { color: theme.colors.foreground, fontSize: 13 };
   const muted = { color: theme.colors.foregroundMuted, fontSize: 12 };

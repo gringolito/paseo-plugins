@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { allowancePace, allowanceProviders, allowanceSeries, formatDuration, isSlotSelected, modelInScope, paceLines, toggleAllowanceSlot, windowScope, windowSpan, type AllowanceWindow } from "../shared/allowance";
+import { allowancePace, accountsInUse, allowanceSeries, formatDuration, isSlotSelected, modelInScope, paceLines, toggleAllowanceSlot, windowScope, windowSpan, type AllowanceWindow } from "../shared/allowance";
 import { EMPTY_FILTERS, filterSessions } from "../shared/model";
 import { emptyMetrics, type Bucket } from "../shared/schema";
 import { readAllowances } from "./allowances";
@@ -23,7 +23,7 @@ test("window lengths come from their names and grow to cover the time left", () 
   assert.deepEqual(span(window("cursor_models", "Cursor Models", "2026-10-14T13:39:50Z")), { length: 720, hourly: false });
   // A cycle ending 31 March starts on the clamped day a month earlier, 28 February.
   assert.deepEqual(span(window("monthly_usage", "Monthly usage", "2026-03-31T00:00:00Z")), { length: 31 * 24, hourly: false });
-  assert.deepEqual(span({ ...window("custom", "Custom", "2026-09-17T13:30:00Z"), windowSeconds: 7200 }), { length: 2, hourly: true });
+  assert.deepEqual(span({ ...window("custom", "Custom", "2026-09-17T13:30:00Z"), durationSeconds: 7200 }), { length: 2, hourly: true });
   assert.equal(span(window("five_hour", "Session", "not a date")), null);
   assert.equal(span(window("yearly", "Yearly", "2027-09-17T00:00:00Z")), null);
 });
@@ -71,7 +71,7 @@ test("series sum input and output per slot for the provider and scoped models on
   const codex = fixture("codex-session", "codex");
   codex.buckets = [bucket("2026-09-17", 12, "gpt-6", 999_999, 999)];
   const span = windowSpan(window("five_hour", "Session", "2026-09-17T13:10:00Z"), NOW)!;
-  const all = allowanceSeries([claude, other, codex], "claude", { kind: "all" }, span, NOW);
+  const all = allowanceSeries([claude, other, codex], ["claude"], { kind: "all" }, span, NOW);
   assert.deepEqual(all.slots.map((s) => [s.key, s.inputTokens, s.outputTokens, s.measured, s.future]), [
     ["2026-09-17 08:00", 1000, 10, 1, false], ["2026-09-17 09:00", 0, 0, 0, false], ["2026-09-17 10:00", 0, 0, 0, false],
     ["2026-09-17 11:00", 0, 0, 0, false], ["2026-09-17 12:00", 505, 6, 2, false], ["2026-09-17 13:00", 0, 0, 0, true],
@@ -80,14 +80,14 @@ test("series sum input and output per slot for the provider and scoped models on
   assert.deepEqual([all.slots[4].uncachedTokens, all.slots[4].cacheReadTokens, all.slots[4].estimatedCostUsd], [50.5, 252.5, 1.5]);
 
   const weekly = windowSpan(window("weekly_model_fable", "Weekly · Fable", "2026-09-21T11:00:00Z"), NOW)!;
-  const fable = allowanceSeries([claude, other, codex], "claude", windowScope(window("weekly_model_fable", "Weekly · Fable", "")), weekly, NOW);
+  const fable = allowanceSeries([claude, other, codex], ["claude"], windowScope(window("weekly_model_fable", "Weekly · Fable", "")), weekly, NOW);
   assert.equal(fable.slots.length, 8);
   assert.deepEqual(fable.slots.filter((s) => s.inputTokens || s.outputTokens).map((s) => [s.key, s.inputTokens, s.outputTokens]), [["2026-09-16", 40, 0], ["2026-09-17", 305, 4]]);
   assert.deepEqual(fable.models, ["claude-fable-5", "claude-fable-5-1"]);
 
   const cursor = fixture("cursor-session", "cursor");
   cursor.buckets = [bucket("2026-09-17", 12, "cursor-grok", null, null)];
-  assert.equal(allowanceSeries([cursor], "cursor", { kind: "all" }, span, NOW).hasTokens, false);
+  assert.equal(allowanceSeries([cursor], ["cursor"], { kind: "all" }, span, NOW).hasTokens, false);
 });
 
 test("pace extrapolates the share used over the elapsed part of the window", () => {
@@ -114,37 +114,41 @@ test("choosing a slot focuses the report and choosing it again clears only the p
   const session = fixture("s");
   session.buckets = [bucket("2026-09-17", 12, "claude-fable-5", 300, 3), bucket("2026-09-17", 11, "claude-fable-5", 1, 1), bucket("2026-09-17", 12, "claude-opus-5", 20, 2)];
   const scope = windowScope(window("weekly_model_fable", "Weekly · Fable", ""));
-  const series = allowanceSeries([session], "claude", scope, span, NOW);
+  const series = allowanceSeries([session], ["claude"], scope, span, NOW);
   const slot = series.slots.find((s) => s.key === "2026-09-17 12:00")!;
   const start = { ...EMPTY_FILTERS, providers: ["codex"], projects: ["p"], models: ["gpt-6"] };
-  const focused = toggleAllowanceSlot(start, "claude", slot, series.models);
+  const focused = toggleAllowanceSlot(start, ["claude"], slot, series.models);
   assert.deepEqual(focused, { ...start, period: "custom", from: "2026-09-17 12:00", to: "2026-09-17 12:00", providers: ["claude"], models: ["claude-fable-5"] });
   assert.equal(filterSessions([session], focused)[0].metrics.inputTokens, 300);
-  assert.equal(isSlotSelected(focused, "claude", slot, series.models), true);
-  assert.equal(isSlotSelected(focused, "claude", slot, []), false);
-  assert.deepEqual(toggleAllowanceSlot(focused, "claude", slot, series.models), { ...focused, period: "all", from: "", to: "" });
-  const provider = toggleAllowanceSlot(focused, "claude", slot, []);
+  assert.equal(isSlotSelected(focused, ["claude"], slot, series.models), true);
+  assert.equal(isSlotSelected(focused, ["claude"], slot, []), false);
+  assert.deepEqual(toggleAllowanceSlot(focused, ["claude"], slot, series.models), { ...focused, period: "all", from: "", to: "" });
+  const provider = toggleAllowanceSlot(focused, ["claude"], slot, []);
   assert.deepEqual([provider.models, provider.from], [[], "2026-09-17 12:00"]);
 });
 
-test("allowances come from Paseo's provider usage, validated entry by entry", async () => {
-  const paseo = (listUsage?: (options?: { forceRefresh?: boolean }) => Promise<unknown>) => ({ providers: { listUsage } });
+test("allowances come from Paseo's usage reports, one entry per account", async () => {
+  const usedWindow = { id: "five_hour", label: "Session", usedPct: 15 };
+  const report = (id: string, sourceId: string, fetchedAt: string, providers: string[] | undefined, status: "available" | "not_fetched" = "available") => ({
+    id, sourceId, sourceLabel: sourceId.toUpperCase(), fetchedAt, account: { label: id },
+    providerInstances: providers?.map((provider) => ({ id: provider, label: provider })),
+    report: status === "available" ? { status, planLabel: "Pro", windows: [usedWindow] } : { status },
+  });
   let forced: boolean | undefined;
-  const result = await readAllowances(paseo(async (options) => {
+  const result = await readAllowances({ list: async (options) => {
     forced = options?.forceRefresh;
-    return {
-      requestId: "r", fetchedAt: "2026-09-17T12:00:00Z",
-      providers: [
-        { providerId: "claude", displayName: "Claude", status: "available", planLabel: "Max", windows: [{ id: "five_hour", label: "Session", usedPct: 15, remainingPct: 85, resetsAt: "2026-09-17T13:10:00Z", tone: "ok" }, { id: "broken", label: 7 }], balances: [{ id: "credits" }], details: [{ id: "x", label: "Token", value: "SECRET" }] },
-        { providerId: "codex", displayName: "Codex", status: "later" },
-      ],
-    };
-  }), true);
+    return { reports: [
+      report("work", "omp", "2026-09-17T12:00:00Z", ["omp"]),
+      report("home", "omp", "2026-09-17T11:00:00Z", ["omp"]),
+      report("claude-account", "claude", "2026-09-17T12:00:00Z", ["claude", "claude-alt"]),
+      report("codex-account", "codex", "2026-09-17T12:00:00Z", undefined),
+      report("manual", "antigravity", "2026-09-17T09:00:00Z", ["antigravity"], "not_fetched"),
+    ] };
+  } }, true);
   assert.equal(forced, true);
-  assert.deepEqual(result, { fetchedAt: "2026-09-17T12:00:00Z", error: null, providers: [{ providerId: "claude", displayName: "Claude", status: "available", planLabel: "Max", windows: [{ id: "five_hour", label: "Session", usedPct: 15, remainingPct: 85, resetsAt: "2026-09-17T13:10:00Z", tone: "ok" }] }] });
-  assert.deepEqual(allowanceProviders(result, [fixture("a"), fixture("b", "codex")]).map((p) => p.providerId), ["claude"]);
-  assert.deepEqual(allowanceProviders(result, [fixture("b", "codex")]), []);
+  assert.equal(result.fetchedAt, "2026-09-17T11:00:00Z");
+  assert.deepEqual(result.accounts.map((account) => [account.id, account.providerIds]), [["work", ["omp"]], ["home", ["omp"]], ["claude-account", ["claude", "claude-alt"]], ["codex-account", ["codex"]]]);
+  assert.deepEqual(accountsInUse(result, [fixture("a", "claude-alt"), fixture("b", "omp")]).map((account) => [account.id, account.providerIds]), [["work", ["omp"]], ["home", ["omp"]], ["claude-account", ["claude-alt"]]]);
 
-  assert.deepEqual(await readAllowances(paseo(), false), { fetchedAt: null, providers: [], error: "Update Paseo to show subscription allowances." });
-  assert.deepEqual(await readAllowances(paseo(() => Promise.reject(new Error("Update the host to list provider usage."))), false), { fetchedAt: null, providers: [], error: "Paseo could not report subscription allowances: Update the host to list provider usage." });
+  assert.deepEqual(await readAllowances({ list: () => Promise.reject(new Error("Usage is off on this host.")) }, false), { fetchedAt: null, accounts: [], error: "Paseo could not report subscription allowances: Usage is off on this host." });
 });

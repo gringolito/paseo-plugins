@@ -13,6 +13,6 @@ export default function contribute(server: PluginServerContext) {
     await index.firstScan(1_500);
     return index.view(revision);
   });
-  server.handle(listAllowances, ({ refresh }, { paseo }) => readAllowances(paseo, refresh));
+  server.handle(listAllowances, ({ refresh }, { paseo }) => readAllowances(paseo.usage, refresh));
   return () => index.dispose();
 }
