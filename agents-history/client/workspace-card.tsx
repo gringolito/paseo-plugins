@@ -38,6 +38,12 @@ import {
 
 export type CardNavigation = PluginSurfaceProps["navigation"];
 
+/**
+ * Agent rows a card renders before its "Show more" button; each press adds another page. Old
+ * workspaces can hold hundreds of archived agents.
+ */
+const AGENT_PAGE_SIZE = 20;
+
 export interface WorkspaceCardProps {
   row: HistoryWorkspace;
   /** The row's agents after the provider filter. */
@@ -73,6 +79,9 @@ function WorkspaceCardImpl({
 }: WorkspaceCardProps) {
   const styles = useMemo(() => createStyles(theme), [theme]);
   const [hovered, setHovered] = useState(false);
+  const [agentLimit, setAgentLimit] = useState(AGENT_PAGE_SIZE);
+  const shownAgents = agents.length > agentLimit ? agents.slice(0, agentLimit) : agents;
+  const showMoreAgents = useCallback(() => setAgentLimit((limit) => limit + AGENT_PAGE_SIZE), []);
   const name = workspaceLabel(row.workspace);
   const timeAgo = formatTimeAgo(row.lastActivityMs, nowMs);
   const canOpen = Boolean(navigation) && !row.synthetic;
@@ -149,7 +158,7 @@ function WorkspaceCardImpl({
 
       {agents.length > 0 ? (
         <View style={styles.agents}>
-          {agents.map((agent) => (
+          {shownAgents.map((agent) => (
             <AgentRow
               key={agent.id}
               agent={agent}
@@ -162,6 +171,15 @@ function WorkspaceCardImpl({
               styles={styles}
             />
           ))}
+          {agents.length > shownAgents.length ? (
+            <ShowMoreAgents
+              shown={shownAgents.length}
+              total={agents.length}
+              onPress={showMoreAgents}
+              theme={theme}
+              styles={styles}
+            />
+          ) : null}
         </View>
       ) : (
         <Text style={styles.noAgents}>no agents</Text>
@@ -355,6 +373,51 @@ function AgentRow({
   );
 }
 
+function ShowMoreAgents({
+  shown,
+  total,
+  onPress,
+  theme,
+  styles,
+}: {
+  shown: number;
+  total: number;
+  onPress(): void;
+  theme: PluginTheme;
+  styles: CardStyles;
+}) {
+  const [hovered, setHovered] = useState(false);
+  const next = Math.min(AGENT_PAGE_SIZE, total - shown);
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={`Show ${pluralize(next, "more agent")}, ${shown} of ${total} shown`}
+      onHoverIn={() => setHovered(true)}
+      onHoverOut={() => setHovered(false)}
+      onPress={(event) => {
+        stopPropagation(event);
+        onPress();
+      }}
+      style={({ pressed }) => [
+        styles.agentPress,
+        styles.showMore,
+        hovered ? styles.agentHovered : null,
+        pressed ? styles.headPressed : null,
+      ]}
+    >
+      <View style={styles.agentGlyph}>
+        <Icon name="ChevronDown" size={14} color={theme.colors.foregroundMuted} />
+      </View>
+      <Text style={styles.showMoreText} numberOfLines={1}>
+        {`Show ${next} more`}
+      </Text>
+      <Text style={styles.time} numberOfLines={1}>
+        {`${shown} of ${total}`}
+      </Text>
+    </Pressable>
+  );
+}
+
 function describeMetadataHit(fields: readonly string[]): string {
   const labels = fields.map((field) => METADATA_FIELD_LABELS[field] ?? field);
   return labels.length > 0 ? `matches ${labels.join(", ")}` : "matches the agent's details";
@@ -481,6 +544,8 @@ function createStyles(theme: PluginTheme) {
     agentHovered: { backgroundColor: theme.colors.surface2 },
     agentMain: { flexDirection: "row", alignItems: "center", gap: 8 },
     agentGlyph: { width: 18, height: 18, alignItems: "center", justifyContent: "center" },
+    showMore: { flexDirection: "row", alignItems: "center", gap: 8 },
+    showMoreText: { flex: 1, color: theme.colors.foregroundMuted, fontSize: 13, fontWeight: "600" },
     agentTitle: { flex: 1, color: theme.colors.foreground, fontSize: 13, fontWeight: "600" },
     agentDetail: {
       flexDirection: "row",

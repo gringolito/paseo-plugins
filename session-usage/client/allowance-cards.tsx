@@ -1,7 +1,7 @@
 import type { PluginTheme } from "@getpaseo/plugin";
-import { useEffect, useState } from "react";
+import { useMinuteClock } from "./use-allowances";
 import { Pressable, ScrollView, Text, View } from "react-native";
-import { allowancePace, allowanceProviders, allowanceSeries, formatDuration, isSlotSelected, paceLines, toggleAllowanceSlot, usedPercent, windowScope, windowSpan, type AllowanceSeries, type AllowanceSlot, type AllowanceWindow, type Allowances, type ProviderAllowance, type WindowSpan } from "../shared/allowance";
+import { allowancePace, elapsedShare, accountsInUse, allowanceSeries, formatDuration, isSlotSelected, paceLines, toggleAllowanceSlot, usedPercent, windowScope, windowSpan, type AllowanceSeries, type AllowanceSlot, type AllowanceWindow, type AccountAllowance, type Allowances, type WindowSpan } from "../shared/allowance";
 import { formatMetric, type Filters } from "../shared/model";
 import type { Session } from "../shared/schema";
 import { darkSurface, SERIES_COLORS } from "./charts";
@@ -23,14 +23,10 @@ interface Props {
 }
 
 export function AllowanceCards({ allowances, sessions, filters, onFiltersChange, theme, compact }: Props) {
-  const [now, setNow] = useState(Date.now);
-  useEffect(() => {
-    const timer = setInterval(() => setNow(Date.now()), 60_000);
-    return () => clearInterval(timer);
-  }, []);
-  const providers = allowanceProviders(allowances, sessions);
+  const now = useMinuteClock();
+  const accounts = accountsInUse(allowances, sessions);
   const muted = { color: theme.colors.foregroundMuted, fontSize: 12 };
-  if (!providers.length) return allowances?.error ? <Text testID="allowance-error" style={muted}>Subscription allowances are unavailable. {allowances.error}</Text> : null;
+  if (!accounts.length) return allowances?.error ? <Text testID="allowance-error" style={muted}>Subscription allowances are unavailable. {allowances.error}</Text> : null;
   return <View testID="allowance-cards" style={{ gap: 10 }}>
     <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "baseline", justifyContent: "space-between", gap: 8 }}>
       <Text accessibilityRole="header" style={{ color: theme.colors.foreground, fontSize: 16, fontWeight: "600" }}>Subscription allowances</Text>
@@ -38,29 +34,32 @@ export function AllowanceCards({ allowances, sessions, filters, onFiltersChange,
     </View>
     {/* One line of cards; narrow screens scroll sideways instead of wrapping. */}
     <ScrollView horizontal testID="allowance-cards-scroll" contentContainerStyle={{ gap: 10 }}>
-      {providers.map((provider) => <ProviderCard key={provider.providerId} provider={provider} sessions={sessions} filters={filters} onFiltersChange={onFiltersChange} theme={theme} compact={compact} now={now} />)}
+      {accounts.map((account) => <AccountCard key={account.id} account={account} sessions={sessions} filters={filters} onFiltersChange={onFiltersChange} theme={theme} compact={compact} now={now} />)}
     </ScrollView>
   </View>;
 }
 
-function ProviderCard({ provider, sessions, filters, onFiltersChange, theme, compact, now }: Omit<Props, "allowances"> & { provider: ProviderAllowance; now: number }) {
+function AccountCard({ account, sessions, filters, onFiltersChange, theme, compact, now }: Omit<Props, "allowances"> & { account: AccountAllowance; now: number }) {
   const padding = compact ? 12 : 14;
-  const count = provider.windows.length;
-  return <View testID={`allowance-card-${provider.providerId}`} style={{ width: count * SECTION_WIDTH + (count - 1) * SECTION_GAP + 2 * padding + 2, borderWidth: 1, borderColor: theme.colors.border, borderRadius: 12, padding, gap: 10, backgroundColor: theme.colors.surface1 }}>
-    <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-      <Text numberOfLines={1} style={{ color: theme.colors.foreground, fontSize: 15, fontWeight: "600", flexShrink: 1 }}>{provider.displayName}</Text>
-      {provider.planLabel ? <Text numberOfLines={1} style={{ color: theme.colors.foregroundMuted, fontSize: 11, paddingHorizontal: 6, paddingVertical: 2, borderRadius: 4, backgroundColor: theme.colors.surface2 }}>{provider.planLabel}</Text> : null}
+  const count = account.windows.length;
+  return <View testID={`allowance-card-${account.id}`} style={{ width: count * SECTION_WIDTH + (count - 1) * SECTION_GAP + 2 * padding + 2, borderWidth: 1, borderColor: theme.colors.border, borderRadius: 12, padding, gap: 10, backgroundColor: theme.colors.surface1 }}>
+    <View>
+      <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+        <Text numberOfLines={1} style={{ color: theme.colors.foreground, fontSize: 15, fontWeight: "600", flexShrink: 1 }}>{account.displayName}</Text>
+        {account.planLabel ? <Text numberOfLines={1} style={{ color: theme.colors.foregroundMuted, fontSize: 11, paddingHorizontal: 6, paddingVertical: 2, borderRadius: 4, backgroundColor: theme.colors.surface2 }}>{account.planLabel}</Text> : null}
+      </View>
+      {account.accountLabel ? <Text numberOfLines={1} style={{ color: theme.colors.foregroundMuted, fontSize: 11 }}>{account.accountLabel}</Text> : null}
     </View>
     <View style={{ flexDirection: "row", gap: SECTION_GAP }}>
-      {provider.windows.map((window) => <WindowSection key={window.id} provider={provider} window={window} sessions={sessions} filters={filters} onFiltersChange={onFiltersChange} theme={theme} now={now} />)}
+      {account.windows.map((window) => <WindowSection key={window.id} account={account} window={window} sessions={sessions} filters={filters} onFiltersChange={onFiltersChange} theme={theme} now={now} />)}
     </View>
   </View>;
 }
 
-function WindowSection({ provider, window, sessions, filters, onFiltersChange, theme, now }: Omit<Props, "allowances" | "compact"> & { provider: ProviderAllowance; window: AllowanceWindow; now: number }) {
+function WindowSection({ account, window, sessions, filters, onFiltersChange, theme, now }: Omit<Props, "allowances" | "compact"> & { account: AccountAllowance; window: AllowanceWindow; now: number }) {
   const span = windowSpan(window, now);
   const scope = windowScope(window);
-  const series = span && scope.kind !== "unattributed" ? allowanceSeries(sessions, provider.providerId, scope, span, now) : null;
+  const series = span && scope.kind !== "unattributed" ? allowanceSeries(sessions, account.providerIds, scope, span, now) : null;
   const used = usedPercent(window);
   const pace = allowancePace(window, span, now);
   const text = { color: theme.colors.foreground, fontSize: 13 };
@@ -69,20 +68,20 @@ function WindowSection({ provider, window, sessions, filters, onFiltersChange, t
   const colors = { input: palette[0], output: palette[1] };
   const tone = window.tone ?? (used === null ? "default" : used > 90 ? "danger" : used >= 70 ? "warning" : "default");
   const fill = { ok: theme.colors.statusSuccess, warning: theme.colors.statusWarning, danger: theme.colors.statusDanger, default: theme.colors.foregroundMuted }[tone];
-  const elapsed = span && span.end > span.start ? Math.min(1, Math.max(0, (now - span.start) / (span.end - span.start))) : null;
+  const elapsed = elapsedShare(span, now);
   const resetIn = span ? span.end - now : null;
   const note = !span ? "No reset time"
     : scope.kind === "unattributed" ? "Not in local records"
     : !series?.hasTokens ? "No local token data"
     : scope.kind === "model" && !series.models.length ? `No ${scope.name} usage`
     : null;
-  return <View testID={`allowance-window-${provider.providerId}-${window.id}`} style={{ width: SECTION_WIDTH, gap: 6 }}>
+  return <View testID={`allowance-window-${account.id}-${window.id}`} style={{ width: SECTION_WIDTH, gap: 6 }}>
     <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "baseline", gap: 6 }}>
       <Text numberOfLines={1} style={{ ...text, fontWeight: "600", flexShrink: 1 }}>{window.label}</Text>
       {span ? <Text style={{ ...muted, fontSize: 11 }}>{span.hourly ? "by hour" : "by day"}</Text> : null}
     </View>
     {note || !series ? <View style={{ height: CHART_HEIGHT, justifyContent: "center", borderRadius: 6, borderWidth: 1, borderStyle: "dashed", borderColor: theme.colors.border, paddingHorizontal: 6 }}><Text numberOfLines={2} style={{ ...muted, fontSize: 11, textAlign: "center" }}>{note}</Text></View>
-      : <TokenChart series={series} providerId={provider.providerId} span={span!} filters={filters} onFiltersChange={onFiltersChange} theme={theme} colors={colors} />}
+      : <TokenChart series={series} providerIds={account.providerIds} span={span!} filters={filters} onFiltersChange={onFiltersChange} theme={theme} colors={colors} />}
     <View accessible accessibilityRole="progressbar" accessibilityLabel={`${window.label}: ${used === null ? "usage unknown" : `${Math.round(used)}% used`}${resetIn !== null ? `, resets in ${formatDuration(resetIn)}` : ""}`} style={{ gap: 2 }}>
       <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "baseline", gap: 6 }}>
         <Text style={{ ...text, fontWeight: "500" }}>{used === null ? "—" : `${Math.round(Math.min(100, Math.max(0, used)))}%`}</Text>
@@ -96,7 +95,7 @@ function WindowSection({ provider, window, sessions, filters, onFiltersChange, t
         {elapsed !== null ? <View pointerEvents="none" style={{ position: "absolute", left: `${elapsed * 100}%`, width: 2, height: 10, marginLeft: -1, borderRadius: 1, backgroundColor: theme.colors.foreground }} /> : null}
       </View>
     </View>
-    <View testID={`allowance-pace-${provider.providerId}-${window.id}`}>
+    <View testID={`allowance-pace-${account.id}-${window.id}`}>
       {paceLines(pace).map((line, index) => <Text key={index} numberOfLines={1} style={{ ...muted, color: pace.kind === "exhausted" ? theme.colors.statusDanger : pace.kind === "runsOut" ? theme.colors.statusWarning : theme.colors.foregroundMuted }}>
         {line.map((part, i) => part.strong ? <Text key={i} style={{ fontWeight: "700" }}>{part.text}</Text> : part.text)}
       </Text>)}
@@ -105,16 +104,16 @@ function WindowSection({ provider, window, sessions, filters, onFiltersChange, t
 }
 
 /** Input rises above the baseline and output hangs below it, each half scaled to its own maximum. */
-function TokenChart({ series, providerId, span, filters, onFiltersChange, theme, colors }: {
-  series: AllowanceSeries; providerId: string; span: WindowSpan; filters: Filters; onFiltersChange(filters: Filters): void;
+function TokenChart({ series, providerIds, span, filters, onFiltersChange, theme, colors }: {
+  series: AllowanceSeries; providerIds: string[]; span: WindowSpan; filters: Filters; onFiltersChange(filters: Filters): void;
   theme: PluginTheme; colors: { input: string; output: string };
 }) {
   const height = (value: number, max: number, room: number) => value > 0 && max > 0 ? Math.max(1, Math.round(value / max * room)) : 0;
   return <View testID="allowance-chart" style={{ height: CHART_HEIGHT, flexDirection: "row", gap: series.slots.length > 12 ? 1 : 2 }}>
     {series.slots.map((slot) => {
-      const selected = isSlotSelected(filters, providerId, slot, series.models);
+      const selected = isSlotSelected(filters, providerIds, slot, series.models);
       return <Pressable key={slot.key} testID={`allowance-slot-${slot.key}`} accessibilityRole="button" accessibilityLabel={describeSlot(slot, span)} accessibilityHint={selected ? "Clear the report's date filter" : "Focus the report on this period"} aria-selected={selected} disabled={slot.future} aria-disabled={slot.future}
-        onPress={() => onFiltersChange(toggleAllowanceSlot(filters, providerId, slot, series.models))}
+        onPress={() => onFiltersChange(toggleAllowanceSlot(filters, providerIds, slot, series.models))}
         style={{ flex: 1, minWidth: 0, borderRadius: 2, backgroundColor: selected ? theme.colors.surface2 : "transparent", borderWidth: selected ? 1 : 0, borderColor: theme.colors.foreground, opacity: slot.future ? 0.45 : 1 }}>
         <View style={{ height: INPUT_HEIGHT, justifyContent: "flex-end", paddingHorizontal: selected ? 0 : 1 }}>
           <View style={{ height: height(slot.inputTokens, series.maxInput, INPUT_HEIGHT - 1), borderTopLeftRadius: 1, borderTopRightRadius: 1, backgroundColor: colors.input }} />

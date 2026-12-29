@@ -17,10 +17,15 @@ Current plugins:
   listing, creating, editing, and deleting heartbeats.
 - `agents-dash-list`: adds an "Agents dash" sidebar surface that lists workspaces and their agents
   from every configured host in one feed, grouped by status (waiting, unread, in progress, failing,
-  approved, idle, closed), with a host filter, per-row host labels, and quick archive and
-  mark-as-unread actions. Reads other hosts through `useHosts` / `getPaseoClient`; its own RPCs
-  (project icons, label catalog, unread marks, settings) still only run on the host it was opened
-  on, because plugin RPC has no cross-host form.
+  approved, idle, closed), with host, project and label filters, a search box, per-row host labels,
+  quick archive and mark-as-unread actions, and row checkboxes for bulk label edits and archiving.
+  A quick-groups panel (left column on wide screens, scrolling band above the list on narrow
+  ones) offers related workspaces — spawned from one another, sharing a PR, task ID or prefix, a
+  label, or a project — as one-press narrowing that leaves the stored filters alone.
+  Label edits use the SDK workspace handle's `setLabel` (Paseo 0.16.0+), detected at runtime so
+  the plugin still loads on older hosts. Reads other hosts through `useHosts` / `getPaseoClient`;
+  its own RPCs (project icons, label catalog, unread marks, settings) still only run on the host it
+  was opened on, because plugin RPC has no cross-host form.
 - `agents-history`: adds an "Agents history" sidebar surface that lists every workspace and agent,
   archived ones included, with archived/provider/project/period filters and a search that ranks the
   providers' on-disk conversation transcripts through a SQLite FTS5 index (names, titles, branches,
@@ -39,7 +44,7 @@ Current plugins:
   session stores, and Paseo metadata for every provider in use, with a
   sortable statistics table, filtered provider charts, token/cache accounting, cost estimates,
   session details, and CSV export. Subscription allowance cards pair Paseo's
-  `providers.listUsage` limits with clickable hourly/daily token charts and a pace projection.
+  `usage.list` per-account limits with clickable hourly/daily token charts and a pace projection.
   Reads local files; writes only its own SQLite index under `$PASEO_HOME/plugin-data`; changes no
   provider or daemon state.
 - `skills-usage`: adds a "Skills" composer pill whose popover lists the skills available to the

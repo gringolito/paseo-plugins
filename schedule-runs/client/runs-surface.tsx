@@ -4,6 +4,9 @@ import { Icon } from "@getpaseo/plugin/client/react-native";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   ActivityIndicator,
+  Alert,
+  Linking,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -51,6 +54,22 @@ function errorMessage(cause: unknown): string {
   if (cause instanceof Error && cause.message) return cause.message;
   const text = String(cause);
   return text && text !== "undefined" ? text : "Could not load the schedule runs.";
+}
+
+declare const window: {
+  history: { pushState(state: null, unused: string, url: string): void };
+  PopStateEvent: new (type: "popstate") => Event;
+  dispatchEvent(event: Event): boolean;
+} | undefined;
+
+function openSchedules() {
+  if (Platform.OS === "web" && typeof window !== "undefined") {
+    // Expo Router listens for popstate. pushState alone only changes the address bar.
+    window.history.pushState(null, "", "/schedules");
+    window.dispatchEvent(new window.PopStateEvent("popstate"));
+    return;
+  }
+  void Linking.openURL("paseo://schedules").catch(() => Alert.alert("Could not open Schedules"));
 }
 
 export function RunsSurface({ theme, host, layout, navigation }: PluginSurfaceProps) {
@@ -106,8 +125,6 @@ export function RunsSurface({ theme, host, layout, navigation }: PluginSurfacePr
 
   return (
     <View style={styles.screen}>
-      {/* The screen header above already carries the icon and the "Schedule runs" title, so
-          this row only holds what it does not: the count and the refresh affordance. */}
       <View style={styles.header}>
         <Text style={styles.total}>
           {summary}
@@ -118,7 +135,13 @@ export function RunsSurface({ theme, host, layout, navigation }: PluginSurfacePr
             refresh failed
           </Text>
         ) : null}
-        <View style={styles.headerSpacer} />
+        <Pressable
+          accessibilityRole="button"
+          onPress={openSchedules}
+          style={({ pressed }) => [styles.editSchedules, pressed && styles.retryPressed]}
+        >
+          <Text style={styles.editLabel}>Edit schedules</Text>
+        </Pressable>
         <RefreshButton
           theme={theme}
           style={styles.refresh}
@@ -252,9 +275,16 @@ function createStyles(theme: PluginTheme, compact: boolean) {
       paddingTop: compact ? 8 : 12,
       paddingBottom: 6,
     },
-    total: { color: theme.colors.foregroundMuted, fontSize: 13 },
+    total: { flex: 1, color: theme.colors.foregroundMuted, fontSize: 13 },
     staleNote: { color: theme.colors.statusWarning, fontSize: 12 },
-    headerSpacer: { flex: 1 },
+    editSchedules: {
+      minHeight: 34,
+      justifyContent: "center",
+      paddingHorizontal: 10,
+      borderRadius: 8,
+      backgroundColor: theme.colors.surface1,
+    },
+    editLabel: { color: theme.colors.foreground, fontSize: 13, fontWeight: "600" },
     refresh: { width: 28, height: 28, alignItems: "center", justifyContent: "center" },
 
     scroll: { flex: 1 },

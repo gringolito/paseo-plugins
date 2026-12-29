@@ -81,8 +81,9 @@ export const setUnreadMark = defineRpc({
 });
 
 /**
- * Viewing preferences the dash keeps between opens: which hosts and projects are shown and which
- * groups are folded shut. Stored by the plugin's server entry next to the unread marks, so they
+ * Viewing preferences the dash keeps between opens: which hosts, projects and labels are shown, which
+ * groups are folded shut, whether the quick-groups panel is, and which quick
+ * group is picked and pinned. Stored by the plugin's server entry next to the unread marks, so they
  * follow the daemon the dash was opened on rather than the device it is drawn on.
  */
 export const DashSettingsSchema = z.object({
@@ -93,7 +94,18 @@ export const DashSettingsSchema = z.object({
    * plugin without this field, so it is optional on the way in and defaulted on the way out.
    */
   hostIds: z.array(z.string().min(1)).max(100).default([]),
+  /**
+   * Label keys (lowercased, whitespace-collapsed names) to show; empty means every workspace.
+   * Optional on the way in for the same reason as `hostIds`.
+   */
+  labelKeys: z.array(z.string().min(1).max(200)).max(200).default([]),
   collapsedGroups: z.array(z.enum(DASH_GROUPS)).max(DASH_GROUPS.length),
+  /** Whether the quick-groups panel is folded shut. Optional on the way in like `hostIds`. */
+  quickGroupsCollapsed: z.boolean().default(false),
+  /** The quick group last picked, or null for All. Optional on the way in like `hostIds`. */
+  quickGroupId: z.string().min(1).max(1000).nullable().default(null),
+  /** Quick group ids pinned to the top of the panel. Optional on the way in like `hostIds`. */
+  pinnedQuickGroups: z.array(z.string().min(1).max(1000)).max(200).default([]),
 });
 
 export type DashSettings = z.infer<typeof DashSettingsSchema>;
@@ -101,7 +113,11 @@ export type DashSettings = z.infer<typeof DashSettingsSchema>;
 export const DEFAULT_DASH_SETTINGS: DashSettings = {
   projectIds: [],
   hostIds: [],
+  labelKeys: [],
   collapsedGroups: [],
+  quickGroupsCollapsed: false,
+  quickGroupId: null,
+  pinnedQuickGroups: [],
 };
 
 export const getDashSettings = defineRpc({

@@ -2,44 +2,58 @@ import { z } from "zod";
 import { dateRange, hourBound, type Filters } from "./model";
 import type { Session } from "./schema";
 
-/** The subset of Paseo's provider usage report that the allowance cards use. */
+/** The subset of Paseo's account usage report that the allowance cards use. */
 export const AllowanceWindowSchema = z.object({
   id: z.string(),
   label: z.string(),
   usedPct: z.number().finite().nullable().optional(),
   remainingPct: z.number().finite().nullable().optional(),
   resetsAt: z.string().nullable().optional(),
-  // Not sent by Paseo today; preferred over the inferred length when present.
-  windowSeconds: z.number().finite().positive().nullable().optional(),
+  shortLabel: z.string().optional(),
+  summary: z.boolean().optional(),
+  durationSeconds: z.number().finite().positive().optional(),
   tone: z.enum(["default", "ok", "warning", "danger"]).optional(),
 });
 export type AllowanceWindow = z.infer<typeof AllowanceWindowSchema>;
-export const ProviderAllowanceSchema = z.object({
-  providerId: z.string(),
+export const AccountAllowanceSchema = z.object({
+  /** Paseo's report ID; unique per account. */
+  id: z.string(),
+  /** Paseo providers running on this account. */
+  providerIds: z.array(z.string()).min(1),
   displayName: z.string(),
-  status: z.enum(["available", "unavailable", "error"]),
-  planLabel: z.string().nullable().optional(),
+  accountLabel: z.string().optional(),
+  planLabel: z.string().optional(),
   windows: z.array(AllowanceWindowSchema),
 });
-export type ProviderAllowance = z.infer<typeof ProviderAllowanceSchema>;
+export type AccountAllowance = z.infer<typeof AccountAllowanceSchema>;
 export const AllowancesSchema = z.object({
   fetchedAt: z.string().nullable(),
-  providers: z.array(ProviderAllowanceSchema),
+  accounts: z.array(AccountAllowanceSchema),
   error: z.string().nullable(),
 });
 export type Allowances = z.infer<typeof AllowancesSchema>;
 
 const MINUTE = 60_000, HOUR = 3_600_000, DAY = 86_400_000;
 
-/** Providers that report at least one allowance window and have sessions on this host, in Paseo's order. */
-export function allowanceProviders(allowances: Allowances | undefined, sessions: Session[]): ProviderAllowance[] {
+/** Accounts that report at least one allowance window and have sessions on this host, narrowed to the providers in use. */
+export function accountsInUse(allowances: Allowances | undefined, sessions: Session[]): AccountAllowance[] {
   const used = new Set(sessions.map((session) => session.provider));
-  return (allowances?.providers ?? []).filter((provider) => provider.status === "available" && provider.windows.length && used.has(provider.providerId));
+  return (allowances?.accounts ?? []).flatMap((account) => {
+    const providerIds = account.providerIds.filter((id) => used.has(id));
+    return account.windows.length && providerIds.length ? [{ ...account, providerIds }] : [];
+  });
 }
 
 export function usedPercent(window: AllowanceWindow): number | null {
   if (typeof window.usedPct === "number") return window.usedPct;
   return typeof window.remainingPct === "number" ? 100 - window.remainingPct : null;
+}
+
+export function footerWindows(windows: AllowanceWindow[]): AllowanceWindow[] {
+  const measured = windows.filter((window) => usedPercent(window) !== null);
+  const hasSummary = measured.some((window) => window.summary);
+  return measured.filter((window, index) =>
+    window.summary || (!hasSummary && index === 0) || windowScope(window).kind === "model");
 }
 
 function monthBefore(time: number): number {
@@ -58,7 +72,8 @@ export function windowSpan(window: AllowanceWindow, now: number): WindowSpan | n
   const end = Date.parse(window.resetsAt ?? "");
   if (!Number.isFinite(end)) return null;
   const span = (length: number): WindowSpan => ({ start: end - length, end, hourly: length <= DAY });
-  if (window.windowSeconds) return span(window.windowSeconds * 1000);
+  const seconds = window.durationSeconds;
+  if (seconds) return span(seconds * 1000);
   const month = end - monthBefore(end);
   const lengths = [5 * HOUR, DAY, 7 * DAY, month];
   const text = `${window.id} ${window.label}`.toLowerCase();
@@ -70,6 +85,10 @@ export function windowSpan(window: AllowanceWindow, now: number): WindowSpan | n
   if (named >= left) return span(named);
   const length = lengths.find((candidate) => candidate >= left);
   return length ? span(length) : null;
+}
+
+export function elapsedShare(span: WindowSpan | null, now: number): number | null {
+  return span && span.end > span.start ? Math.min(1, Math.max(0, (now - span.start) / (span.end - span.start))) : null;
 }
 
 export type AllowanceScope = { kind: "all" } | { kind: "model"; name: string } | { kind: "unattributed" };
@@ -106,15 +125,15 @@ export interface AllowanceSlot {
 }
 export interface AllowanceSeries {
   slots: AllowanceSlot[];
-  /** Models of this provider that belong to a model-scoped window; empty for provider-wide windows. */
+  /** Models of these providers that belong to a model-scoped window; empty for provider-wide windows. */
   models: string[];
-  /** Whether any of the provider's local records carry token usage. */
+  /** Whether any of the providers' local records carry token usage. */
   hasTokens: boolean;
   maxInput: number;
   maxOutput: number;
 }
 /** Token totals per UTC hour (windows up to a day) or UTC day across the whole window, including future slots. */
-export function allowanceSeries(sessions: Session[], providerId: string, scope: AllowanceScope, span: WindowSpan, now: number): AllowanceSeries {
+export function allowanceSeries(sessions: Session[], providerIds: string[], scope: AllowanceScope, span: WindowSpan, now: number): AllowanceSeries {
   const step = span.hourly ? HOUR : DAY;
   const slots = new Map<string, AllowanceSlot>();
   for (let start = Math.floor(span.start / step) * step; start < span.end; start += step) {
@@ -125,7 +144,7 @@ export function allowanceSeries(sessions: Session[], providerId: string, scope: 
   const models = new Set<string>();
   let hasTokens = false;
   for (const session of sessions) {
-    if (session.provider !== providerId) continue;
+    if (!providerIds.includes(session.provider)) continue;
     const measuredSlots = new Set<AllowanceSlot>();
     for (const bucket of session.buckets) {
       if (bucket.metrics.inputTokens !== null || bucket.metrics.outputTokens !== null) hasTokens = true;
@@ -212,14 +231,14 @@ export function paceLines(pace: Pace): PaceLine[] {
   }
 }
 
-export function isSlotSelected(filters: Filters, providerId: string, slot: AllowanceSlot, models: string[]): boolean {
+export function isSlotSelected(filters: Filters, providerIds: string[], slot: AllowanceSlot, models: string[]): boolean {
   const range = dateRange(filters);
   return !range.error && range.from === slot.key && range.to === slot.key
-    && filters.providers.length === 1 && filters.providers[0] === providerId
+    && filters.providers.length === providerIds.length && providerIds.every((id) => filters.providers.includes(id))
     && filters.models.length === models.length && models.every((model) => filters.models.includes(model));
 }
-/** Focuses the report on a slot's provider, model scope and period; the selected slot clears the period again. */
-export function toggleAllowanceSlot(filters: Filters, providerId: string, slot: AllowanceSlot, models: string[]): Filters {
-  if (isSlotSelected(filters, providerId, slot, models)) return { ...filters, period: "all", from: "", to: "" };
-  return { ...filters, period: "custom", from: slot.key, to: slot.key, providers: [providerId], models };
+/** Focuses the report on a slot's providers, model scope and period; the selected slot clears the period again. */
+export function toggleAllowanceSlot(filters: Filters, providerIds: string[], slot: AllowanceSlot, models: string[]): Filters {
+  if (isSlotSelected(filters, providerIds, slot, models)) return { ...filters, period: "all", from: "", to: "" };
+  return { ...filters, period: "custom", from: slot.key, to: slot.key, providers: providerIds, models };
 }

@@ -4,10 +4,16 @@ Adds **Session usage** to Paseo's sidebar and Command Center. It reads Claude Co
 transcripts and the OpenCode, Kilo, Devin CLI, and Cursor session stores on the selected daemon, including
 archived sessions, subagents, and sessions started outside Paseo, then joins them with Paseo's
 project, workspace, and agent records. Agents of other providers are listed from Paseo's records
-with unknown usage. Subscription allowance cards show how much of each provider's limits is used,
+with unknown usage. Subscription allowance cards show how much of each account's limits is used,
 where the tokens went, and how long the allowance lasts at the current pace.
 
 ![Session usage](./images/session-usage.png)
+
+The **Session usage bars** sidebar footer opens the report. Each provider icon precedes its summary
+windows (or its first measured window) and model-specific limits such as weekly Fable. The fill shows the allowance used, and the vertical mark
+shows the elapsed share of the period. Yellow means usage is projected to run out before reset.
+The fill turns red when that projection holds at 90% used or more, or the allowance is exhausted.
+You can move or hide the footer in **Settings → Sidebar**.
 
 ## Using the surface
 
@@ -32,9 +38,10 @@ where the tokens went, and how long the allowance lasts at the current pace.
   `low` or `xhigh`). A session that changed effort lists each level; sorting uses its highest
   recorded level. Details and CSV include effort too. An em dash means effort was not recorded;
   provider defaults and current agent settings are not inferred for historical usage.
-- **Subscription allowances**, at the top of the page, has a card for each provider that Paseo
-  reports allowance limits for and that has sessions on this host. The cards stay on one line and
-  scroll horizontally when they do not fit. Each limit (for example Claude's
+- **Subscription allowances**, at the top of the page, has a card for each account that Paseo
+  reports allowance limits for and whose provider has sessions on this host. Several accounts on
+  one provider (for example under Oh My Pi) get a card each, named by the account. The cards stay
+  on one line and scroll horizontally when they do not fit. Each limit (for example Claude's
   session, weekly, and weekly Fable limits) is a narrow column with:
   - a 50 px token chart for the current window, by UTC hour for windows up to a day and by UTC
     day otherwise. Input tokens (including cache reads and writes) rise above the baseline in
@@ -53,7 +60,7 @@ where the tokens went, and how long the allowance lasts at the current pace.
   model-scoped limit such as Fable, it also selects that limit's models. Choosing it again clears
   the period. The cards always cover every session on the host and ignore the report filters.
 
-  Paseo reports reset times but not window lengths, so the length is inferred:
+  When Paseo reports a reset time without a window length, the length is inferred:
   - from the limit's name: session and five-hour windows are 5 h, daily 24 h, weekly 7 days, and
     monthly one calendar month;
   - otherwise, or when the time left exceeds the named length, from the shortest of 5 h, 24 h,
@@ -277,7 +284,7 @@ another daemon.
 npm test --workspace=session-usage
 ```
 
-The plugin registers a sidebar surface and a global Command Center action; both registrations
+Requires Paseo 0.23.0 or later. The plugin registers a sidebar screen, a footer item, and a global Command Center action. The registrations
 are removed on plugin cleanup, and the server index is closed. The UI uses React Native primitives and
 theme colors. Filters use anchored popovers on desktop and Paseo sheets on compact clients; the
 statistics table and the allowance cards remain horizontally scrollable.

@@ -1,10 +1,11 @@
-import type { PluginSurfaceProps } from "@getpaseo/plugin/client";
+import type { PluginScreenProps } from "@getpaseo/plugin/client";
 import { useRpc } from "@getpaseo/plugin/client";
-import { Modal } from "@getpaseo/plugin/client/react-native";
+import { Modal } from "@getpaseo/plugin/client/ui";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
 import { ActivityIndicator, Pressable, ScrollView, Share, Text, View, useWindowDimensions } from "react-native";
-import { listAllowances, listUsage } from "../shared/contracts";
+import { useAllowances } from "./use-allowances";
+import { listUsage } from "../shared/contracts";
 import { aggregate, DEFAULT_COLUMNS, DISPLAY_METRICS, EMPTY_FILTERS, dateRange, filterSessions, formatMetric, metricValue, METRICS, providersInUse, recordedEfforts, sortRows, toCsv, type DisplayMetric, type Filters, type SessionRow, type SortKey } from "../shared/model";
 import { PRICING_DATE } from "../shared/pricing";
 import type { Snapshot } from "../shared/schema";
@@ -20,11 +21,11 @@ interface Preferences { filters: Filters; columns: DisplayMetric[]; sort: SortKe
 const preferences = new Map<string, Preferences>();
 const PAGE_SIZE = 40;
 
-export function UsageSurface(props: PluginSurfaceProps) {
+export function UsageScreen(props: PluginScreenProps) {
   // A host change also resets transient modal/query state. Never show another host's data.
   return <UsageView key={props.host.id} {...props} />;
 }
-function UsageView({ theme, layout, host, navigation }: PluginSurfaceProps) {
+function UsageView({ theme, layout, host, navigation }: PluginScreenProps) {
   const saved = preferences.get(host.id);
   const [filters, setFilters] = useState<Filters>(saved?.filters ?? { ...EMPTY_FILTERS });
   const [columns, setColumns] = useState<DisplayMetric[]>(saved?.columns ?? DEFAULT_COLUMNS);
@@ -52,10 +53,7 @@ function UsageView({ theme, layout, host, navigation }: PluginSurfaceProps) {
     },
     refetchInterval: (q) => q.state.data?.scanning ? 2000 : 30_000,
   });
-  const readAllowances = useRpc(listAllowances);
-  const allowanceKey = ["session-usage-allowances", host.id];
-  // Paseo caches provider allowances for five minutes.
-  const allowances = useQuery({ queryKey: allowanceKey, queryFn: () => readAllowances({ refresh: false }), refetchInterval: 5 * 60_000, staleTime: 60_000 });
+  const { allowanceKey, allowances, readAllowances } = useAllowances(host.id);
   const sessions = query.data?.sessions ?? [];
   const providers = useMemo(() => providersInUse(sessions), [sessions]);
   const today = new Date().toISOString().slice(0, 10);
@@ -220,7 +218,7 @@ function UsageView({ theme, layout, host, navigation }: PluginSurfaceProps) {
   </ScrollView>;
 }
 
-function SessionDetails({ row, theme, navigation }: { row: SessionRow; theme: PluginSurfaceProps["theme"]; navigation: PluginSurfaceProps["navigation"] }) {
+function SessionDetails({ row, theme, navigation }: { row: SessionRow; theme: PluginScreenProps["theme"]; navigation: PluginScreenProps["navigation"] }) {
   const { session } = row;
   const text = { color: theme.colors.foreground, fontSize: 13 };
   const muted = { color: theme.colors.foregroundMuted, fontSize: 12 };

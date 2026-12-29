@@ -58,11 +58,6 @@ export function quickActionsFor(group: DashGroup): readonly DashQuickAction[] {
   return NO_ACTIONS;
 }
 
-/** Groups whose header offers archiving every workspace in it at once. */
-export function canArchiveGroup(group: DashGroup): boolean {
-  return group === "unread" || group === "accepted";
-}
-
 export type DashQuickAction = "archive" | "markUnread";
 const NO_ACTIONS: readonly DashQuickAction[] = [];
 const ARCHIVE_ONLY: readonly DashQuickAction[] = ["archive"];
@@ -146,6 +141,11 @@ export interface DashWorkspace {
   pullRequest: DashPullRequest | null;
   /** Root agents in this workspace, most important first. */
   agents: readonly DashAgent[];
+  /**
+   * Ids of other workspaces on the same host whose agents started agents here: the workspace was
+   * spawned from them. Only live parent agents are known; an archived parent leaves no link.
+   */
+  parentWorkspaceIds: readonly string[];
   group: DashGroup;
   /** Epoch milliseconds of the latest activity across the workspace and its agents. */
   lastActivityAt: number;
@@ -439,8 +439,15 @@ function collectHost(
   }
 
   const agentsByWorkspace = new Map<string, DashAgent[]>();
+  const parentsByWorkspace = new Map<string, Set<string>>();
   for (const agent of agentsById.values()) {
     if (!agent.workspaceId || !isWorkspaceRootAgent(agent, agentsById)) continue;
+    const parentWorkspaceId = agentsById.get(getParentAgentId(agent) ?? "")?.workspaceId;
+    if (parentWorkspaceId && parentWorkspaceId !== agent.workspaceId) {
+      const parents = parentsByWorkspace.get(agent.workspaceId) ?? new Set<string>();
+      parents.add(parentWorkspaceId);
+      parentsByWorkspace.set(agent.workspaceId, parents);
+    }
     const list = agentsByWorkspace.get(agent.workspaceId) ?? [];
     list.push(toDashAgent(agent));
     agentsByWorkspace.set(agent.workspaceId, list);
@@ -485,6 +492,7 @@ function collectHost(
       ),
       pullRequest,
       agents,
+      parentWorkspaceIds: [...(parentsByWorkspace.get(workspace.id) ?? [])],
       group,
       lastActivityAt: activityAt,
       unreadMarkedAt: unreadMarked && mark ? mark : null,
@@ -500,6 +508,67 @@ function collectHost(
 function normalizeBranch(branch: string | null | undefined): string | null {
   const trimmed = branch?.trim();
   return trimmed ? trimmed : null;
+}
+
+/**
+ * Label names are compared the way the app's label picker compares them: case- and
+ * whitespace-insensitively. The key is what filters and bulk edits match on; the name as written
+ * on the workspace is what gets drawn.
+ */
+export function labelKey(name: string): string {
+  return name.replace(/\s+/g, " ").trim().toLowerCase();
+}
+
+export function hasLabel(workspace: Pick<DashWorkspace, "labels">, key: string): boolean {
+  return workspace.labels.some((label) => labelKey(label) === key);
+}
+
+/**
+ * Splits a search box entry into lowercase terms. Every term has to be found somewhere on the
+ * row, so `api fail` narrows rather than widens.
+ */
+export function searchTerms(query: string): readonly string[] {
+  return query.toLowerCase().split(/\s+/).filter(Boolean);
+}
+
+/** Everything a row shows that a user might type to find it, lowercased once. */
+function searchableText(workspace: DashWorkspace): string {
+  const parts: string[] = [
+    workspace.name,
+    workspace.projectName,
+    workspace.hostLabel,
+    workspace.branch ?? "",
+    ...workspace.labels,
+    ...workspace.agents.map((agent) => agent.title),
+  ];
+  const pullRequest = workspace.pullRequest;
+  if (pullRequest) {
+    parts.push(pullRequest.title);
+    if (pullRequest.number !== null) parts.push(`#${pullRequest.number}`, `!${pullRequest.number}`);
+  }
+  return parts.join("\n").toLowerCase();
+}
+
+export function matchesSearch(workspace: DashWorkspace, terms: readonly string[]): boolean {
+  if (terms.length === 0) return true;
+  const text = searchableText(workspace);
+  return terms.every((term) => text.includes(term));
+}
+
+/** The model with only the workspaces `keep` accepts; groups it empties are dropped. */
+export function filterDashModel(
+  model: DashModel,
+  keep: (workspace: DashWorkspace) => boolean,
+): DashModel {
+  const groups: DashGroupModel[] = [];
+  let total = 0;
+  for (const entry of model.groups) {
+    const workspaces = entry.workspaces.filter(keep);
+    if (workspaces.length === 0) continue;
+    groups.push({ group: entry.group, workspaces });
+    total += workspaces.length;
+  }
+  return { groups, total };
 }
 
 const MINUTE_MS = 60_000;

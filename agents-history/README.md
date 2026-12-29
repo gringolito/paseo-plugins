@@ -14,7 +14,9 @@ for finding the workspace where something was discussed weeks ago.
 ## What is listed
 
 Every workspace in the daemon's registry, newest activity first, grouped into **Active** and
-**Archived** when the archived filter is set to all. Each card carries:
+**Archived** when the archived filter is set to all. Each group (or the single list while ranking
+or filtering by archived state) shows its first 50 workspaces; **Show more** adds the next 50.
+Changing a filter or the search starts again from the first 50. Each card carries:
 
 1. **Head** — the workspace title (its name when it has no title), an amber `archived` badge
    when the workspace or its project is archived, and how long ago anything in it last moved.
@@ -26,6 +28,7 @@ Every workspace in the daemon's registry, newest activity first, grouped into **
    Pressing an active row opens the agent. Pressing an archived row asks whether to restore it.
    **Restore and open** restores its provider session, then opens that agent; **Cancel** leaves
    it archived. A failed restore shows an error and keeps the dialog open for retry.
+   A card shows its first 20 agents; **Show more** under them adds the next 20.
 
 Agents whose workspace record no longer exists are grouped under a "Workspace record missing"
 card so they stay reachable.
